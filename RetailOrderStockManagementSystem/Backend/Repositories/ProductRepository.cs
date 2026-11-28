@@ -27,6 +27,9 @@ public class ProductRepository : IProductRepository
         if (!parameters.IncludeInactive)
             query = query.Where(p => p.IsActive);
 
+        if (parameters.MaxStock.HasValue)
+            query = query.Where(p => p.StockQuantity <= parameters.MaxStock.Value);
+
         if (!string.IsNullOrWhiteSpace(parameters.Search))
         {
             var search = parameters.Search.ToLower();
