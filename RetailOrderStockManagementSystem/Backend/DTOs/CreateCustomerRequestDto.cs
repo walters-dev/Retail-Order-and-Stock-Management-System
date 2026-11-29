@@ -11,7 +11,8 @@ namespace RetailOrderStockManagementSystem.Backend.DTOs
         
         [Required(ErrorMessage = "Mobile Number is required.")]
         [Phone(ErrorMessage = "Phone number must be valid")]
-        [StringLength(15, MinimumLength = 10, ErrorMessage = "Must be a valid South African Mobile Number e.g. 0824890524 or +27 824890524")]
+        [RegularExpression( @"^(?:0|\+27)(?:5[0259]|[67][0-9]|8[1-5])[0-9]{7}$",
+        ErrorMessage = "Enter a South African mobile number, e.g. 0712345678 or +27712345678.")]
         public string MobileNumber { get; set; } = "";
 
         [RegularExpression(@"^\s*(?:[A-Za-z0-9_%+\-]+(?:\.[A-Za-z0-9_%+\-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,})?\s*$",
