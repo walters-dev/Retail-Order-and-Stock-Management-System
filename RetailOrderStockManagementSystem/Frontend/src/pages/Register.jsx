@@ -14,11 +14,14 @@ export default function Registry() {
     const [email, setEmail] = useState('');
     const [selectedType, setSelectedType] = useState(types);
     const [errorResponse, setErrorResponse] = useState('');
+    const [successResponse, setSuccessResponse] = useState('');
     const handleSubmit = (event) => {
         event?.preventDefault();
         registerAttempt({ userName, password, email, selectedType });
     }
     const registerAttempt = async (data) => {
+        setErrorResponse("");
+        setSuccessResponse("");
         try {
             const response = await fetch('/api/Auth', {
                 method: "Post",
@@ -34,8 +37,16 @@ export default function Registry() {
                 throw new Error("You are not authorized to access register");
             } else if (!response.ok) {
                 const body = await response.json().catch(() => null);//.catch(() => null) protects it from non json bodies/empty ones
-                const message = body && body.message ? body.message : `Registration failed (${response.status})`;//it gives the error message with, if it does not exist then return the other thing
+                let message = body && body.message ? body.message : `Registration failed (${response.status})`;//it gives the error message with, if it does not exist then return the other thing
+                if (body?.errors) {
+                    // { Password: ["...", "..."], Email: ["..."] }
+                    message = Object.values(body.errors).flat().join(" ");
+                }
                 throw new Error(message);
+            }
+            if (response.status == 201) {
+
+                setSuccessResponse("User registered");
             }
             //setResult();
             //const data = await response.json();
@@ -43,6 +54,7 @@ export default function Registry() {
             setErrorResponse(error.message);
             console.log(error);
         }
+
     }
 
     return (
@@ -72,7 +84,7 @@ export default function Registry() {
                                 // placeholder="Enter Password"
                                 value={password}
                                 onChange={c => setPassword(c.target.value)}
-                                maxLength="30"
+                                // maxLength="30"
                                 className={styles.userinput}
                                 required />
                             <button className={styles.showpassword} type="button" onClick={() => {
@@ -100,6 +112,8 @@ export default function Registry() {
                             maxLength="30"
                             className={styles.userinput}
                             required />
+                        {successResponse && <p role="status">{successResponse}</p>}
+
                         {errorResponse && <p role="alert">{errorResponse}</p>}
                         <div className={styles.buttonlayout}>
                             {types.map((type) => (
@@ -116,7 +130,7 @@ export default function Registry() {
                             ))}
                         </div>
                         <div className={styles.buttonlayout}>
-                            <button type="submit" className={styles.buttons}>Login</button>
+                            <button type="submit" className={styles.buttons}>Register</button>
                         </div>
                     </form>
                 </section>

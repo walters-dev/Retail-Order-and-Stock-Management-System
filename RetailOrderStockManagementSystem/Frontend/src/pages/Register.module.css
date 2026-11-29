@@ -99,3 +99,18 @@
     align-items: center;
     gap: 8px;
 }
+
+.layout [role="alert"] {
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+.layout [role="status"] {
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  background-color: #f2fef2;
+  color: #1cb939;
+}

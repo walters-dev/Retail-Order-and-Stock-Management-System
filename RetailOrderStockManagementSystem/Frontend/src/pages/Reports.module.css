@@ -101,6 +101,7 @@
   margin-top: 10px;
 }
 
-.buttons button:disabled {
+.buttons:disabled {
   opacity: 0.6;
 }
+

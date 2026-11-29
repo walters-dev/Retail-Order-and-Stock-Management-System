@@ -1,4 +1,4 @@
-import { createBrowserRouter, Link, Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import Customers from './pages/Customers.jsx';
 import Orders from './pages/Orders.jsx';
 import OrderDetails from './pages/OrderDetails.jsx';
@@ -13,10 +13,7 @@ const role = localStorage.getItem('role');
 // A small button that logs the user out.
 // It is its own component because only components INSIDE <AuthProvider>
 // can call useAuth().
-
 import Registry from './pages/Register.jsx';
-import { AuthProvider } from './auth/authContext.jsx';
-import { useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { ProtectedRoute, ProtectedAdminStaffRoute, ProtectedManagerAdminRoute, ProtectedManagerRoute } from './auth/ProtectedRoute.jsx'
 
