@@ -176,7 +176,7 @@ function ProductCatalogue({ token, canEdit, onEditProduct }) {
                 onClick={() => handleNavigateToEdit(null)}
                 disabled={loading}
               >
-                Add Product
+                Add Products
               </button>
             </div>
           )}
