@@ -107,6 +107,7 @@ builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<IDiscountRuleRepository, DiscountRuleRepository>();
 builder.Services.AddScoped<IOrderRepository,  OrderRepository>();
 builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddScoped<DiscountService>();
 builder.Services.AddScoped<IPricingService, PricingService>();

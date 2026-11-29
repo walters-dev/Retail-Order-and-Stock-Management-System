@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using RetailOrderStockManagementSystem.Backend.DTOs;
 using RetailOrderStockManagementSystem.Backend.Enums;
 using RetailOrderStockManagementSystem.Backend.Services;
-using System.ComponentModel.DataAnnotations;
 
 namespace RetailOrderStockManagementSystem.Backend.Controllers;
 
@@ -25,7 +24,7 @@ public class OrdersController : ControllerBase
     // POST/api/orders/quote
     [Authorize(Roles = "Admin, Staff")]
     [HttpPost("quote")]
-    public async Task<ActionResult<OrderQuoteDto>> Quote(CreateOrderRequestDto dto)
+    public async Task<ActionResult<OrderQuoteDto>> Quote([FromBody] CreateOrderRequestDto dto)
     {
         return Ok(await _orderService.QuoteAsync(dto));
     }
@@ -35,17 +34,8 @@ public class OrdersController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateOrderRequestDto dto)
     {
-        try
-        {
-            var order = await _orderService.CreateAsync(dto);
-
-            return CreatedAtAction(nameof(GetById),
-                new { id = order.OrderId }, order);
-        }
-        catch (ValidationException ex)
-        {
-            return Conflict(new { message = ex.Message });
-        }
+        var order = await _orderService.CreateAsync(dto);
+        return CreatedAtAction(nameof(GetById), new { id = order.OrderId }, order);
     }
 
     // GET/api/orders
@@ -72,30 +62,6 @@ public class OrdersController : ControllerBase
         return Ok(await _orderService.GetAllAsync(parsedStatus));
     }
 
-    // GET/api/orders/staff
-    [Authorize(Roles = "Staff")]
-    [HttpGet("staff")]
-    public async Task<IActionResult> GetAllForStaff([FromQuery] string? status = null)
-    {
-        OrderStatus.Status? parsedStatus = null;
-
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            if (!Enum.TryParse<OrderStatus.Status>(status, ignoreCase: true, out var parsed)
-                || !Enum.IsDefined(parsed))
-            {
-                return BadRequest(new
-                {
-                    message = "Status must be one of: Pending, Confirmed, Completed, Cancelled."
-                });
-            }
-
-            parsedStatus = parsed;
-        }
-
-        return Ok(await _orderService.GetAllForStaffAsync(parsedStatus));
-    }
-
     // GET/api/orders/{id}
     [Authorize(Roles = "Admin, Staff")]
     [HttpGet("{id:guid}")]
@@ -104,7 +70,7 @@ public class OrdersController : ControllerBase
         var order = await _orderService.GetByIdAsync(id);
 
         if (order == null)
-            return NotFound(new { message = $"Order {id} was not found." } );
+            throw new KeyNotFoundException($"Order {id} was not found.");
 
         return Ok(order);
     }
@@ -117,7 +83,7 @@ public class OrdersController : ControllerBase
         var order = await _orderService.GetByIdForStaffAsync(id);
 
         if (order == null)
-            return NotFound(new { message = $"Order {id} was not found." });
+            throw new KeyNotFoundException($"Order {id} was not found.");
 
         return Ok(order);
     }
@@ -130,7 +96,7 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () => 
         _orderService.ConfirmAsync(id, cancellationToken), 
-        "Order confirmed; stock was reduced.", cancellationToken);
+        "Order confirmed; stock was reduced.");
 
     }
 
@@ -142,7 +108,7 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () => 
         _orderService.CompleteAsync(id, cancellationToken), 
-        "Order completed.", cancellationToken);
+        "Order completed.");
 
     }
 
@@ -154,17 +120,13 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () =>
         _orderService.CancelAsync(id, cancellationToken), 
-        "Pending order cancelled.", cancellationToken);
+        "Pending order cancelled.");
 
     }
 
-    private async Task<IActionResult> ChangeStatus(Guid id, Func<Task<bool>> change, string message, CancellationToken cancellationToken)
+    private async Task<IActionResult> ChangeStatus(Guid id, Func<Task> change, string message)
     {
-        if (!await change())
-        {
-            if (await _orderService.GetByIdAsync(id) == null) return NotFound(new { message = $"Order {id} was not found." });
-            return Conflict(new { message = "The order status transition is not allowed, or stock is insufficient to confirm the order." });
-        }
+        await change();
         return Ok(new { message, order = await _orderService.GetByIdAsync(id) });
     }
 

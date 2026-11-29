@@ -133,6 +133,11 @@
   color: #0f172a;
 }
 
+.product-management-field-error {
+  color: #b91c1c;
+  font-size: 13px;
+}
+
 .product-management-field input:not([type='checkbox']),
 .product-management-field select {
   width: 100%;

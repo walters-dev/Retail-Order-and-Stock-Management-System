@@ -1,7 +1,10 @@
-import { useMemo, useState } from 'react';
-import './ProductManagement.css';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/authContext.jsx';
+import { requestApi } from '../services/api.js';
+import './ProductManagement.css';
 
+const SERVER_PAGE_SIZE = 50;
 const INITIAL_FORM = {
   sku: '',
   category: '',
@@ -10,225 +13,315 @@ const INITIAL_FORM = {
   stockQuantity: '',
   isActive: true,
 };
+const SKU_PATTERN = /^[A-Za-z]{3}[0-9]{3}[A-Za-z]{2}$/;
+const TEXT_PATTERN = /^[A-Za-z][A-Za-z'-]+([ A-Za-z][A-Za-z'-]+)*$/;
+const PRICE_PATTERN = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
+const RAND = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR' });
 
-function normalizeProduct(raw, index = 0) {
-  const item = raw ?? {};
-  const rawPrice = Number(item.unitPrice ?? item.price ?? 0);
-  const rawStock = Number(item.stockQuantity ?? item.stock ?? 0);
-
-  return {
-    productId: item.productId ?? item.id ?? index + 1,
-    sku: String(item.sku ?? item.SKU ?? '').trim(),
-    name: String(item.name ?? item.productName ?? '').trim(),
-    category: String(item.category ?? '').trim(),
-    unitPrice: Number.isFinite(rawPrice) ? rawPrice : 0,
-    stockQuantity: Number.isFinite(rawStock) ? rawStock : 0,
-    isActive: Boolean(item.isActive ?? item.active ?? true),
-  };
+function isProduct(product) {
+  return product &&
+    Number.isSafeInteger(product.productId) && product.productId > 0 &&
+    [product.sku, product.name, product.category].every(
+      (value) => typeof value === 'string' && value.trim()
+    ) &&
+    Number.isFinite(product.unitPrice) && product.unitPrice >= 0 &&
+    Number.isSafeInteger(product.stockQuantity) && product.stockQuantity >= 0 &&
+    typeof product.isActive === 'boolean';
 }
 
-export default function ProductManagement({
-  products = [],
-  categories = [],
-  selectedProduct = null,
-  onSelectProduct,
-  onSaved,
-  onCancel,
-  loading = false,
-}) {
-  const { token } = useAuth();
-
-  const normalizedProducts = useMemo(() => {
-    const list = Array.isArray(products) ? products : [];
-    return list.map((item, idx) => normalizeProduct(item, idx));
-  }, [products]);
-
-  const availableCategories = useMemo(() => {
-    const set = new Set(
-      [
-        ...(Array.isArray(categories) ? categories : []),
-        ...normalizedProducts.map((p) => p.category),
-      ]
-        .map((c) => String(c ?? '').trim())
-        .filter((c) => c && c !== 'ALL')
+async function loadManagementCatalogue(token, signal) {
+  const products = new Map();
+  for (let page = 1; ; page += 1) {
+    const items = await requestApi(
+      `/api/products?page=${page}&pageSize=${SERVER_PAGE_SIZE}&includeInactive=true`,
+      { token, signal }
     );
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [categories, normalizedProducts]);
+    if (!Array.isArray(items) || items.length > SERVER_PAGE_SIZE || !items.every(isProduct)) {
+      throw new Error('The server returned an invalid product catalogue.');
+    }
+    for (const item of items) {
+      if (products.has(item.productId)) {
+        throw new Error('The catalogue returned duplicate products. Please retry.');
+      }
+      products.set(item.productId, item);
+    }
+    if (items.length < SERVER_PAGE_SIZE) return [...products.values()];
+  }
+}
 
-  const initialProduct = selectedProduct
-    ? normalizeProduct(selectedProduct)
-    : null;
-  const isEditing = Boolean(initialProduct);
+function validate(form) {
+  const errors = {};
+  if (!SKU_PATTERN.test(form.sku)) errors.sku = 'Enter a SKU with three letters, three digits, and two letters, such as ABC123XY.';
+  if (!TEXT_PATTERN.test(form.name)) errors.name = 'Enter a product name using letters, spaces, apostrophes, or hyphens.';
+  if (!TEXT_PATTERN.test(form.category)) errors.category = 'Enter a category using letters, spaces, apostrophes, or hyphens.';
+  if (!PRICE_PATTERN.test(form.unitPrice) || Number(form.unitPrice) < 0.01 || Number(form.unitPrice) > 9999.99) {
+    errors.unitPrice = 'Enter a price from R0.01 to R9,999.99 with up to two decimal places.';
+  }
+  if (!/^\d+$/.test(form.stockQuantity) || Number(form.stockQuantity) > 9999) {
+    errors.stockQuantity = 'Enter a whole stock quantity from 0 to 9999.';
+  }
+  return errors;
+}
 
-  const [lookupQuery, setLookupQuery] = useState('');
-  const [form, setForm] = useState(() =>
-    initialProduct
-      ? {
-          sku: initialProduct.sku,
-          category: initialProduct.category,
-          name: initialProduct.name,
-          unitPrice: String(initialProduct.unitPrice),
-          stockQuantity: String(initialProduct.stockQuantity),
-          isActive: initialProduct.isActive,
-        }
-      : INITIAL_FORM
+export default function ProductManagement({ selectedProduct, onSelectProduct, onSaved, onCancel }) {
+  const { token, role } = useAuth();
+  if (!token || role !== 'Admin') {
+    return (
+      <section className="product-management">
+        <div className="product-management-card">
+          <h1 className="product-management-title">Product Management</h1>
+          <p role="alert" className="product-management-message product-management-error">
+            {!token
+              ? 'Sign in as an Admin to manage products.'
+              : role == null
+                ? 'Your session role is unavailable. Sign in again to manage products.'
+                : 'Only Admin users can manage products.'}
+          </p>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <ProductEditor
+      token={token}
+      selectedProduct={selectedProduct}
+      onSelectProduct={onSelectProduct}
+      onSaved={onSaved}
+      onCancel={onCancel}
+    />
   );
+}
+
+function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCancel }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const [catalogue, setCatalogue] = useState(null);
+  const [selection, setSelection] = useState(() =>
+    selectedProduct ? { id: selectedProduct.productId } : null
+  );
+  const [detail, setDetail] = useState(null);
+  const [form, setForm] = useState(INITIAL_FORM);
   const [error, setError] = useState('');
-  const [statusMessage, setStatusMessage] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [statusMessage, setStatusMessage] = useState(() => location.state?.productSaveMessage ?? '');
   const [pendingPayload, setPendingPayload] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
 
-  const matchingProducts = useMemo(() => {
-    const q = lookupQuery.trim().toLowerCase();
-    if (!q) return [];
-    return normalizedProducts
-      .filter(
-        (p) => p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)
-      )
-      .slice(0, 6);
-  }, [lookupQuery, normalizedProducts]);
-
-  function applyProductToForm(product) {
-    const norm = normalizeProduct(product);
-    setForm({
-      sku: norm.sku,
-      category: norm.category,
-      name: norm.name,
-      unitPrice: String(norm.unitPrice),
-      stockQuantity: String(norm.stockQuantity),
-      isActive: norm.isActive,
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      loadManagementCatalogue(token, signal).then(
+        (products) => {
+          if (!signal.aborted) setCatalogue({ token, attempt: lookupAttempt, products });
+        },
+        (error) => {
+          if (!signal.aborted) setCatalogue({ token, attempt: lookupAttempt, error });
+        }
+      );
     });
+    return () => controller.abort();
+  }, [token, lookupAttempt]);
+
+  useEffect(() => {
+    if (!selection) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function loadDetail() {
+      try {
+        if (!Number.isSafeInteger(selection.id) || selection.id <= 0) {
+          throw new Error('The selected product has an invalid identifier.');
+        }
+        const product = await requestApi(`/api/products/${selection.id}`, { token, signal });
+        if (!isProduct(product) || product.productId !== selection.id) {
+          throw new Error('The server returned invalid product details.');
+        }
+        if (signal.aborted) return;
+        setDetail({ selection, token, product });
+        setForm({
+          sku: product.sku,
+          category: product.category,
+          name: product.name,
+          unitPrice: String(product.unitPrice),
+          stockQuantity: String(product.stockQuantity),
+          isActive: product.isActive,
+        });
+      } catch (error) {
+        if (!signal.aborted) setDetail({ selection, token, error });
+      }
+    }
+    queueMicrotask(() => {
+      if (!signal.aborted) loadDetail();
+    });
+    return () => controller.abort();
+  }, [selection, token]);
+
+  const currentCatalogue = catalogue?.token === token && catalogue?.attempt === lookupAttempt ? catalogue : null;
+  const products = currentCatalogue?.products ?? [];
+  const categories = [...new Set(products.map((product) => product.category))].sort((a, b) => a.localeCompare(b));
+  const query = lookupQuery.trim().toLowerCase();
+  const matchingProducts = query
+    ? products.filter((product) => product.sku.toLowerCase().includes(query) || product.name.toLowerCase().includes(query))
+    : [];
+
+  const isEditing = selection !== null;
+  const currentDetail = detail?.selection === selection && detail?.token === token ? detail : null;
+  const detailLoading = isEditing && !currentDetail;
+  const formDisabled = isSaving || (isEditing && !currentDetail?.product);
+
+  function clearFeedback() {
     setError('');
+    setFieldErrors({});
     setStatusMessage('');
     setPendingPayload(null);
-    onSelectProduct?.(norm);
+  }
+
+  function selectProduct(product) {
+    setSelection({ id: product.productId });
+    setLookupQuery(product.sku);
+    setForm(INITIAL_FORM);
+    clearFeedback();
   }
 
   function handleLookupChange(value) {
     setLookupQuery(value);
-    setError('');
-    setStatusMessage('');
     setPendingPayload(null);
-
-    const trimmed = value.trim().toLowerCase();
-    if (!trimmed) return;
-
-    const exactMatch = normalizedProducts.find(
-      (p) => p.sku.toLowerCase() === trimmed || p.name.toLowerCase() === trimmed
-    );
-    if (exactMatch) {
-      applyProductToForm(exactMatch);
-    }
+    const exact = value.trim().toLowerCase();
+    if (!exact) return;
+    const skuMatch = products.find((product) => product.sku.toLowerCase() === exact);
+    const nameMatches = products.filter((product) => product.name.toLowerCase() === exact);
+    const product = skuMatch ?? (nameMatches.length === 1 ? nameMatches[0] : null);
+    if (product && product.productId !== selection?.id) selectProduct(product);
   }
 
   function handleResetNew() {
     setLookupQuery('');
+    setSelection(null);
     setForm(INITIAL_FORM);
-    setError('');
-    setStatusMessage('');
-    setPendingPayload(null);
+    clearFeedback();
     onSelectProduct?.(null);
+    if (location.state?.product) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }
+
+  function updateField(name, value) {
+    setForm((previous) => ({ ...previous, [name]: value }));
+    setFieldErrors((previous) => ({ ...previous, [name]: undefined }));
+    setError('');
+    setPendingPayload(null);
   }
 
   function handleFormSubmit(event) {
     event.preventDefault();
-    setError('');
-    setStatusMessage('');
+    if (formDisabled || saving.current) return;
+    clearFeedback();
 
-    const sku = form.sku.trim();
-    const name = form.name.trim();
-    const category = form.category.trim();
-    const unitPrice = Number(form.unitPrice);
-    const stockQuantity = Number(form.stockQuantity);
-
-    if (!isEditing && !sku) {
-      setError('Enter a SKU or select an existing product to edit.');
+    const values = {
+      sku: form.sku.trim(),
+      name: form.name.trim(),
+      category: form.category.trim(),
+      unitPrice: form.unitPrice.trim(),
+      stockQuantity: form.stockQuantity.trim(),
+    };
+    const original = currentDetail?.product;
+    const statusOnly = original && original.isActive !== form.isActive &&
+      ['sku', 'name', 'category', 'unitPrice', 'stockQuantity'].every((key) => form[key] === String(original[key]));
+    if (statusOnly) {
+      setPendingPayload({ id: original.productId, payload: { ...original, isActive: form.isActive }, statusOnly: true });
       return;
     }
 
-    if (!name) {
-      setError('Enter a product name.');
+    const errors = validate(values);
+    if (Object.keys(errors).length) {
+      setFieldErrors(errors);
       return;
     }
 
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-      setError('Unit price must be greater than R0.');
-      return;
-    }
-
-    if (!Number.isInteger(stockQuantity) || stockQuantity < 0) {
-      setError('Stock quantity cannot be negative.');
-      return;
-    }
-
-    const productId = initialProduct?.productId ?? null;
-    setPendingPayload({
-      isEditing,
-      productId,
-      sku,
-      name,
-      category,
-      unitPrice,
-      stockQuantity,
-      isActive: form.isActive,
-    });
+    const payload = {
+      ...values,
+      unitPrice: Number(values.unitPrice),
+      stockQuantity: Number(values.stockQuantity),
+      ...(isEditing ? { isActive: form.isActive } : {}),
+    };
+    setPendingPayload({ id: original?.productId, payload, statusOnly: false });
   }
 
   async function handleConfirmSave() {
-    if (!pendingPayload) return;
-    setError('');
-    setStatusMessage('');
-
-    const url = pendingPayload.isEditing
-      ? `/api/products/${pendingPayload.productId}`
-      : '/api/products';
-    const headers = { 'Content-Type': 'application/json' };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
+    if (!pendingPayload || formDisabled || saving.current) return;
+    const { id, payload, statusOnly } = pendingPayload;
+    saving.current = true;
     setIsSaving(true);
+    setError('');
+    setFieldErrors({});
     try {
-      const response = await fetch(url, {
-        method: pendingPayload.isEditing ? 'PUT' : 'POST',
-        headers,
-        body: JSON.stringify({
-          ...(pendingPayload.isEditing
-            ? { productId: pendingPayload.productId }
-            : {}),
-          sku: pendingPayload.sku,
-          name: pendingPayload.name,
-          category: pendingPayload.category,
-          unitPrice: pendingPayload.unitPrice,
-          stockQuantity: pendingPayload.stockQuantity,
-          isActive: pendingPayload.isActive,
-        }),
-      });
-
-      if (!response.ok) {
-        const problem = await response.json().catch(() => null);
-        setError(problem?.message || 'Product could not be saved.');
+      const result = await requestApi(
+        id ? `/api/products/${id}${statusOnly ? '/isActive' : ''}` : '/api/products',
+        { method: id ? 'PUT' : 'POST', token, json: statusOnly ? payload.isActive : payload }
+      );
+      const returnsProduct = !id || statusOnly;
+      if (returnsProduct && (!isProduct(result) || result.isActive !== (id ? payload.isActive : true) ||
+          (id && result.productId !== id))) {
+        setPendingPayload(null);
+        setLookupAttempt((attempt) => attempt + 1);
+        setError('The save may have succeeded. Check product lookup before submitting again.');
         return;
       }
 
-      const wasEditing = pendingPayload.isEditing;
+      const message = `${id ? 'Updated' : 'Saved'} "${payload.name}" (${payload.sku}).`;
+      setStatusMessage(message);
       setPendingPayload(null);
-      setStatusMessage(
-        wasEditing
-          ? `Updated "${pendingPayload.name}" (${pendingPayload.sku}).`
-          : `Saved "${pendingPayload.name}" (${pendingPayload.sku}).`
-      );
-      if (!wasEditing) {
-        setForm(INITIAL_FORM);
-        setLookupQuery('');
+      setSelection(null);
+      setForm(INITIAL_FORM);
+      setLookupQuery('');
+      setLookupAttempt((attempt) => attempt + 1);
+      if (onSaved) {
+        onSaved();
+        // The shared callback can remount the editor under a different key.
+        navigate(location.pathname, { replace: true, state: { productSaveMessage: message } });
       }
-      onSaved?.();
-    } catch (err) {
-      console.error(err);
-      setError('Unable to save the product. Please try again.');
+    } catch (error) {
+      if (error.code === 'InvalidResponse' && error.status >= 200 && error.status < 300) {
+        setPendingPayload(null);
+        setLookupAttempt((attempt) => attempt + 1);
+        setError('The save may have succeeded. Check product lookup before submitting again.');
+      } else {
+        setError(error.message || 'Unable to save the product. Please try again.');
+        const fields = Object.fromEntries(Object.keys(INITIAL_FORM).flatMap((key) => {
+          const errors = Object.entries(error.fieldErrors ?? {}).find(
+            ([field]) => field.toLowerCase() === key.toLowerCase()
+          );
+          return errors ? [[key, errors[1].join(' ')]] : [];
+        }));
+        setFieldErrors(fields);
+      }
     } finally {
+      saving.current = false;
       setIsSaving(false);
     }
+  }
+
+  function fieldProps(name, id) {
+    return {
+      id,
+      value: form[name],
+      disabled: formDisabled,
+      'aria-invalid': Boolean(fieldErrors[name]),
+      'aria-describedby': fieldErrors[name] ? `${id}-error` : undefined,
+      onChange: (event) => updateField(name, event.target.value),
+    };
+  }
+
+  function fieldMessage(name, id) {
+    return fieldErrors[name] && (
+      <span id={`${id}-error`} className="product-management-field-error" role="alert">
+        {fieldErrors[name]}
+      </span>
+    );
   }
 
   return (
@@ -237,19 +330,11 @@ export default function ProductManagement({
         <div className="product-management-header">
           <div>
             <h1 className="product-management-title">Product Management</h1>
-            <p className="product-management-subtitle">
-              Create and update products in the catalog
-            </p>
+            <p className="product-management-subtitle">Create and update products in the catalog</p>
           </div>
-
           {isEditing && (
             <div className="product-management-header-actions">
-              <button
-                type="button"
-                className="product-management-secondary-button"
-                onClick={handleResetNew}
-                disabled={isSaving || loading}
-              >
+              <button type="button" className="product-management-secondary-button" onClick={handleResetNew} disabled={isSaving}>
                 + New Product
               </button>
             </div>
@@ -263,188 +348,115 @@ export default function ProductManagement({
             type="search"
             placeholder="Search by SKU or product name to auto-fill..."
             value={lookupQuery}
-            onChange={(e) => handleLookupChange(e.target.value)}
-            disabled={isSaving}
+            onChange={(event) => handleLookupChange(event.target.value)}
+            disabled={isSaving || !currentCatalogue?.products}
           />
+          {!currentCatalogue && <p role="status" className="product-management-hint">Loading product lookup...</p>}
+          {currentCatalogue?.error && (
+            <div role="alert" className="product-management-message product-management-error">
+              <p>{currentCatalogue.error.message}</p>
+              <button type="button" className="product-management-secondary-button" onClick={() => setLookupAttempt((attempt) => attempt + 1)} disabled={isSaving}>
+                Retry lookup
+              </button>
+            </div>
+          )}
+          {currentCatalogue?.products && (
+            products.length === 0 ? (
+              <p className="product-management-hint">No products are available yet.</p>
+            ) : query && matchingProducts.length === 0 && (
+              <p className="product-management-hint">No products match your search.</p>
+            )
+          )}
           {matchingProducts.length > 0 && (
-            <ul className="product-management-lookup-results" role="listbox">
-              {matchingProducts.map((item) => (
+            <ul className="product-management-lookup-results">
+              {matchingProducts.slice(0, 6).map((item) => (
                 <li key={item.productId}>
-                  <button
-                    type="button"
-                    className="product-management-lookup-item"
-                    onClick={() => {
-                      setLookupQuery(`${item.sku} - ${item.name}`);
-                      applyProductToForm(item);
-                    }}
-                    disabled={isSaving}
-                  >
+                  <button type="button" className="product-management-lookup-item" onClick={() => selectProduct(item)} disabled={isSaving}>
                     <span className="product-management-sku">{item.sku}</span>
                     <span>{item.name}</span>
                     <span className="product-management-lookup-meta">
-                      {item.category || 'Uncategorized'} • R
-                      {item.unitPrice.toFixed(2)} • Stock: {item.stockQuantity}
+                      {item.category} • {RAND.format(item.unitPrice)} • Stock: {item.stockQuantity} • {item.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
+          {matchingProducts.length > 6 && <p className="product-management-hint">Refine your search to see more specific matches.</p>}
         </div>
 
-        {error && (
-          <p
-            role="alert"
-            className="product-management-message product-management-error"
-          >
-            {error}
-          </p>
+        {detailLoading && <p role="status" className="product-management-hint">Loading product details...</p>}
+        {currentDetail?.error && (
+          <div role="alert" className="product-management-message product-management-error">
+            <p>{currentDetail.error.message}</p>
+            <button type="button" className="product-management-secondary-button" onClick={() => setSelection({ id: selection.id })}>
+              Retry product details
+            </button>
+          </div>
         )}
+        {error && <p role="alert" className="product-management-message product-management-error">{error}</p>}
+        {statusMessage && <p role="status" className="product-management-message product-management-success">{statusMessage}</p>}
 
-        {statusMessage && (
-          <p
-            role="status"
-            className="product-management-message product-management-success"
-          >
-            {statusMessage}
-          </p>
-        )}
-
-        <form onSubmit={handleFormSubmit} className="product-management-form">
+        <form onSubmit={handleFormSubmit} className="product-management-form" noValidate>
           <div className="product-management-fields">
             <div className="product-management-field">
-              <label htmlFor="prod-sku">
-                SKU {isEditing ? '(auto-generated, locked)' : '*'}
-              </label>
-              <input
-                id="prod-sku"
-                type="text"
-                value={form.sku}
-                readOnly={isEditing}
-                disabled={isSaving || isEditing}
-                placeholder={isEditing ? 'Auto-generated SKU' : 'e.g. SKU-004'}
-                onChange={(e) => {
-                  setForm((prev) => ({ ...prev, sku: e.target.value }));
-                  setError('');
-                  setPendingPayload(null);
-                }}
-              />
+              <label htmlFor="prod-sku">SKU *</label>
+              <input type="text" placeholder="e.g. ABC123XY" maxLength={8} required {...fieldProps('sku', 'prod-sku')} />
+              {fieldMessage('sku', 'prod-sku')}
             </div>
-
             <div className="product-management-field">
-              <label htmlFor="prod-category">Category</label>
-              <select
-                id="prod-category"
-                value={form.category}
-                disabled={isSaving}
-                onChange={(e) => {
-                  setForm((prev) => ({ ...prev, category: e.target.value }));
-                  setError('');
-                  setPendingPayload(null);
-                }}
-              >
-                <option value="">All categories</option>
-                {availableCategories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+              <label htmlFor="prod-category">Category *</label>
+              <input type="text" list="product-category-options" required {...fieldProps('category', 'prod-category')} />
+              <datalist id="product-category-options">
+                {categories.map((category) => <option key={category} value={category} />)}
+              </datalist>
+              {fieldMessage('category', 'prod-category')}
             </div>
-
             <div className="product-management-field product-management-field-full">
               <label htmlFor="prod-name">Product name *</label>
-              <input
-                id="prod-name"
-                type="text"
-                value={form.name}
-                disabled={isSaving}
-                onChange={(e) => {
-                  setForm((prev) => ({ ...prev, name: e.target.value }));
-                  setError('');
-                  setPendingPayload(null);
-                }}
-              />
+              <input type="text" required {...fieldProps('name', 'prod-name')} />
+              {fieldMessage('name', 'prod-name')}
             </div>
-
             <div className="product-management-field">
               <label htmlFor="prod-price">Unit price (R) *</label>
-              <input
-                id="prod-price"
-                type="number"
-                step="0.01"
-                min="0.01"
-                value={form.unitPrice}
-                disabled={isSaving}
-                onChange={(e) => {
-                  setForm((prev) => ({ ...prev, unitPrice: e.target.value }));
-                  setError('');
-                  setPendingPayload(null);
-                }}
-              />
+              <input type="number" min="0.01" max="9999.99" step="0.01" required {...fieldProps('unitPrice', 'prod-price')} />
+              {fieldMessage('unitPrice', 'prod-price')}
             </div>
-
             <div className="product-management-field">
               <label htmlFor="prod-stock">Stock quantity *</label>
-              <input
-                id="prod-stock"
-                type="number"
-                step="1"
-                min="0"
-                value={form.stockQuantity}
-                disabled={isSaving}
-                onChange={(e) => {
-                  setForm((prev) => ({
-                    ...prev,
-                    stockQuantity: e.target.value,
-                  }));
-                  setError('');
-                  setPendingPayload(null);
-                }}
-              />
+              <input type="number" min="0" max="9999" step="1" required {...fieldProps('stockQuantity', 'prod-stock')} />
+              {fieldMessage('stockQuantity', 'prod-stock')}
             </div>
           </div>
 
-          <div className="product-management-active-row">
-            <input
-              id="prod-active"
-              type="checkbox"
-              checked={form.isActive}
-              disabled={isSaving}
-              onChange={(e) => {
-                setForm((prev) => ({ ...prev, isActive: e.target.checked }));
-                setError('');
-                setPendingPayload(null);
-              }}
-            />
-            <label htmlFor="prod-active">Active</label>
-          </div>
+          {isEditing ? (
+            <div className="product-management-active-row">
+              <input
+                id="prod-active"
+                type="checkbox"
+                checked={form.isActive}
+                disabled={formDisabled}
+                aria-invalid={Boolean(fieldErrors.isActive)}
+                aria-describedby={fieldErrors.isActive ? 'prod-active-error' : undefined}
+                onChange={(event) => updateField('isActive', event.target.checked)}
+              />
+              <label htmlFor="prod-active">Active</label>
+              {fieldMessage('isActive', 'prod-active')}
+            </div>
+          ) : (
+            <p className="product-management-hint">New products are created as active.</p>
+          )}
 
           {pendingPayload && (
             <div className="product-management-confirm-box" role="region" aria-label="Confirm product changes">
               <p className="product-management-confirm-text">
-                Are you sure the input you just applied is what you want before
-                saving? ({pendingPayload.name} • Category:{' '}
-                {pendingPayload.category || 'None'} • Price: R
-                {pendingPayload.unitPrice.toFixed(2)} • Stock:{' '}
-                {pendingPayload.stockQuantity} •{' '}
-                {pendingPayload.isActive ? 'Active' : 'Inactive'})
+                Review before saving ({pendingPayload.payload.name} • Category: {pendingPayload.payload.category}
+                {' • Price: '}{RAND.format(pendingPayload.payload.unitPrice)} • Stock: {pendingPayload.payload.stockQuantity}
+                {' • '}{pendingPayload.payload.isActive === false ? 'Inactive' : 'Active'})
               </p>
               <div className="product-management-confirm-actions">
-                <button
-                  type="button"
-                  className="product-management-secondary-button"
-                  onClick={() => setPendingPayload(null)}
-                  disabled={isSaving}
-                >
-                  Review Edits
-                </button>
-                <button
-                  type="button"
-                  className="product-management-primary-button"
-                  onClick={handleConfirmSave}
-                  disabled={isSaving}
-                >
+                <button type="button" className="product-management-secondary-button" onClick={() => setPendingPayload(null)} disabled={isSaving}>Review Edits</button>
+                <button type="button" className="product-management-primary-button" onClick={handleConfirmSave} disabled={formDisabled}>
                   {isSaving ? 'Saving...' : 'Confirm & Save'}
                 </button>
               </div>
@@ -452,35 +464,13 @@ export default function ProductManagement({
           )}
 
           <div className="product-management-footer-bar">
-            <p className="product-management-hint">
-              SKU must be unique and cannot be edited once created. Price must
-              be above R0. Stock cannot be negative.
-            </p>
-
+            <p className="product-management-hint">SKU must be unique. Enter a positive price and a whole stock quantity.</p>
             <div className="product-management-actions">
               {onCancel && (
-                <button
-                  type="button"
-                  className="product-management-secondary-button"
-                  onClick={() => {
-                    setPendingPayload(null);
-                    onCancel();
-                  }}
-                  disabled={isSaving}
-                >
-                  Cancel
-                </button>
+                <button type="button" className="product-management-secondary-button" onClick={onCancel} disabled={isSaving}>Cancel</button>
               )}
-              <button
-                type="submit"
-                className="product-management-primary-button"
-                disabled={isSaving}
-              >
-                {isSaving
-                  ? 'Saving...'
-                  : isEditing
-                  ? 'Update Product'
-                  : 'Save Product'}
+              <button type="submit" className="product-management-primary-button" disabled={formDisabled}>
+                {isSaving ? 'Saving...' : isEditing ? 'Update Product' : 'Save Product'}
               </button>
             </div>
           </div>

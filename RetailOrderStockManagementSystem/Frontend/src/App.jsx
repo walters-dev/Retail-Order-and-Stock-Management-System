@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createBrowserRouter,
   Link,
@@ -20,6 +20,45 @@ import './App.css';
 import Login from './pages/Login.jsx';
 import Reports from './pages/Reports.jsx';
 import { AuthProvider, useAuth } from './auth/authContext.jsx';
+import { requestApi } from './services/api.js';
+
+function newOrderFlow(token, locationKey) {
+  return {
+    token, locationKey, quote: null, returningDraft: null, restoredDraft: null,
+    confirmation: null, submittingQuote: null, submissionError: null,
+  };
+}
+
+function isOrderQuote(quote, customerId) {
+  return quote?.customerId === customerId &&
+    Array.isArray(quote.items) && quote.items.length > 0 &&
+    quote.items.every((item) =>
+      item && Number.isInteger(item.productId) && item.productId > 0 &&
+      typeof item.productName === 'string' && item.productName.trim() &&
+      Number.isInteger(item.quantity) && item.quantity > 0 &&
+      [item.unitPrice, item.lineTotal].every((amount) => Number.isFinite(amount) && amount >= 0)
+    ) &&
+    [quote.subtotal, quote.discountPercent, quote.discountAmount, quote.finalTotal]
+      .every((amount) => Number.isFinite(amount) && amount >= 0);
+}
+
+function isOrderId(id) {
+  return typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
+    id !== '00000000-0000-0000-0000-000000000000';
+}
+
+function isSavedOrder(order, customerId) {
+  if (!isOrderQuote(order, customerId) || !isOrderId(order.orderId) || order.status !== 'Pending' ||
+      typeof order.orderDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(order.orderDate) ||
+      order.orderDate.startsWith('0000-')) {
+    return false;
+  }
+
+  const date = new Date(`${order.orderDate}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === order.orderDate &&
+    (order.discountRuleId === null || (Number.isInteger(order.discountRuleId) && order.discountRuleId > 0)) &&
+    order.items.every((line) => Number.isInteger(line.orderLineItemId) && line.orderLineItemId > 0);
+}
 
 function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   const { token } = useAuth();
@@ -30,90 +69,69 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [productsError, setProductsError] = useState('');
 
-  const [customers, setCustomers] = useState([]);
-  const [quoteDraft, setQuoteDraft] = useState(null);
-  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [orderFlow, setOrderFlow] = useState(() => newOrderFlow(token, location.key));
+  const quoteRequest = useRef(null);
+  const orderSubmission = useRef(null);
+  const orderScope = useRef(null);
 
-  const fetchProducts = useCallback(async () => {
+  // A route transition consumes the explicit return draft once.
+  if (orderFlow.token !== token) {
+    setOrderFlow(newOrderFlow(token, location.key));
+  } else if (orderFlow.locationKey !== location.key) {
+    const isSummary = location.pathname === '/quote-summary';
+    const keepQuote = isSummary && orderFlow.quote !== orderFlow.submittingQuote;
+    setOrderFlow({
+      ...newOrderFlow(token, location.key),
+      quote: keepQuote ? orderFlow.quote : null,
+      submissionError: keepQuote ? orderFlow.submissionError : null,
+      confirmation: isSummary ? orderFlow.confirmation : null,
+      submittingQuote: orderFlow.submittingQuote,
+      restoredDraft: location.pathname === '/create-order' && location.state?.resumeOrderDraft === true
+        ? orderFlow.returningDraft
+        : null,
+    });
+  }
+
+  useLayoutEffect(() => {
+    const refreshController = new AbortController();
+    orderScope.current = { refreshSignal: refreshController.signal };
+    return () => {
+      refreshController.abort();
+      quoteRequest.current?.abort();
+      quoteRequest.current = null;
+      orderScope.current = null;
+    };
+  }, [token, location.key]);
+
+  const fetchProducts = useCallback(async ({ signal } = {}) => {
+    if (!token) {
+      setProducts([]);
+      setProductsError('');
+      setLoadingProducts(false);
+      return;
+    }
     setLoadingProducts(true);
     setProductsError('');
     try {
-      const headers = {};
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-      const response = await fetch('/api/products', { headers });
-      if (!response.ok) {
-        const problem = await response.json().catch(() => null);
-        setProductsError(problem?.message || 'Unable to load products.');
-        return;
-      }
-      const data = await response.json();
+      const data = await requestApi('/api/products', { token, signal });
+      if (signal?.aborted) return;
       setProducts(Array.isArray(data) ? data : data?.items ?? []);
     } catch (err) {
-      console.error(err);
-      setProductsError('Unable to load products. Please try again.');
+      if (signal?.aborted) return;
+      setProductsError(err.message || 'Unable to load products.');
     } finally {
-      setLoadingProducts(false);
+      if (!signal?.aborted) setLoadingProducts(false);
     }
   }, [token]);
 
   useEffect(() => {
-    let ignore = false;
-
-    async function loadInitialData() {
-      const headers = {};
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
-      try {
-        const [productsRes, customersRes] = await Promise.all([
-          fetch('/api/products', { headers }),
-          fetch('/api/customers', { headers }),
-        ]);
-
-        if (ignore) return;
-
-        if (!productsRes.ok) {
-          const problem = await productsRes.json().catch(() => null);
-          setProductsError(problem?.message || 'Unable to load products.');
-        } else {
-          const productData = await productsRes.json();
-          if (!ignore) {
-            setProducts(
-              Array.isArray(productData) ? productData : productData?.items ?? []
-            );
-            setProductsError('');
-          }
-        }
-
-        if (customersRes.ok) {
-          const customerData = await customersRes.json();
-          if (!ignore) {
-            const list = Array.isArray(customerData)
-              ? customerData
-              : customerData?.items ?? [];
-            setCustomers(list.filter((c) => c.isActive !== false));
-          }
-        }
-      } catch (err) {
-        if (ignore) return;
-        console.error(err);
-        setProductsError('Unable to load products. Please try again.');
-      } finally {
-        if (!ignore) {
-          setLoadingProducts(false);
-        }
-      }
-    }
-
-    loadInitialData();
-
-    return () => {
-      ignore = true;
-    };
-  }, [token]);
+    const controller = new AbortController();
+    // Skip the first load if React's development effect cleanup has already run.
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) fetchProducts({ signal: controller.signal });
+    });
+    return () => controller.abort();
+  }, [fetchProducts]);
 
   const categories = useMemo(() => {
     const unique = new Set(
@@ -125,65 +143,101 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   }, [products]);
 
   async function handleGetQuote(orderRequest) {
-    const headers = { 'Content-Type': 'application/json' };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    if (!token || quoteRequest.current) return;
+    const scope = orderScope.current;
+    const controller = new AbortController();
+    quoteRequest.current = controller;
+    const { signal } = controller;
+    try {
+      const quote = await requestApi('/api/orders/quote', {
+        method: 'POST',
+        token,
+        signal,
+        json: { customerId: orderRequest.customerId, items: orderRequest.items },
+      });
+      if (signal.aborted || orderScope.current !== scope) return;
+      if (!isOrderQuote(quote, orderRequest.customerId)) {
+        throw new Error('The server returned an incomplete quote. Please try again.');
+      }
+      setOrderFlow((previous) => ({
+        ...previous,
+        quote: { ...quote, customerName: orderRequest.customerName, requestItems: orderRequest.items },
+      }));
+      navigate('/quote-summary');
+    } catch (error) {
+      if (!signal.aborted && orderScope.current === scope) throw error;
+    } finally {
+      if (quoteRequest.current === controller) quoteRequest.current = null;
     }
+  }
 
-    const response = await fetch('/api/orders/quote', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(orderRequest),
-    });
+  function returnToOrderDraft() {
+    const quote = orderFlow.quote;
+    if (!quote || orderFlow.submittingQuote) return;
+    setOrderFlow((previous) => ({
+      ...previous,
+      quote: null,
+      submissionError: null,
+      returningDraft: { customerId: quote.customerId, items: quote.requestItems },
+    }));
+    navigate('/create-order', { state: { resumeOrderDraft: true } });
+  }
 
-    if (!response.ok) {
-      const problem = await response.json().catch(() => null);
-      throw new Error(problem?.message || 'Unable to calculate order quote.');
-    }
+  function cancelOrderDraft() {
+    setOrderFlow((previous) => ({ ...newOrderFlow(token, location.key), submittingQuote: previous.submittingQuote }));
+    navigate('/orders');
+  }
 
-    const quoteData = await response.json();
-    const backendQuoteItems =
-      quoteData.items ?? quoteData.Items ?? quoteData.lines ?? [];
-
-    setQuoteDraft({
-      ...quoteData,
-      customerId: quoteData.customerId ?? orderRequest.customerId,
-      customerName: quoteData.customerName ?? orderRequest.customerName,
-      items: backendQuoteItems,
-      requestItems: orderRequest.items,
-    });
-    navigate('/quote-summary');
+  function startNewOrder() {
+    setOrderFlow(newOrderFlow(token, location.key));
+    navigate('/create-order');
   }
 
   async function handleSubmitOrder() {
-    if (!quoteDraft) return;
+    const quote = orderFlow.quote;
+    if (!quote || orderFlow.submissionError || orderSubmission.current?.token === token) return;
+    const scope = orderScope.current;
+    if (!scope) return;
+    const submission = { token };
+    orderSubmission.current = submission;
+    const { requestItems, ...quoted } = quote;
 
-    setSubmittingOrder(true);
+    setOrderFlow((previous) => ({ ...previous, submittingQuote: quote }));
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
-      const response = await fetch('/api/orders', {
+      const savedOrder = await requestApi('/api/orders', {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
-          customerId: quoteDraft.customerId,
-          items: quoteDraft.requestItems ?? quoteDraft.items,
-        }),
+        token,
+        json: {
+          customerId: quote.customerId,
+          items: requestItems,
+        },
       });
 
-      if (!response.ok) {
-        const problem = await response.json().catch(() => null);
-        throw new Error(problem?.message || 'Unable to submit the order.');
+      if (orderScope.current !== scope) return;
+      if (!isSavedOrder(savedOrder, quote.customerId)) {
+        throw Object.assign(new Error('The saved order response is incomplete.'), {
+          verificationOrderId: savedOrder?.customerId === quote.customerId && isOrderId(savedOrder.orderId)
+            ? savedOrder.orderId
+            : null,
+        });
       }
 
-      setQuoteDraft(null);
-      await fetchProducts();
-      navigate('/orders');
+      setOrderFlow({
+        ...newOrderFlow(token, location.key),
+        confirmation: { quoted, savedOrder },
+      });
+      fetchProducts({ signal: scope.refreshSignal });
+    } catch (error) {
+      if (orderScope.current === scope) {
+        setOrderFlow((previous) => ({ ...previous, submissionError: error }));
+      }
     } finally {
-      setSubmittingOrder(false);
+      if (orderSubmission.current === submission) {
+        orderSubmission.current = null;
+        setOrderFlow((previous) => previous.token === token && previous.submittingQuote === quote
+          ? { ...previous, submittingQuote: null }
+          : previous);
+      }
     }
   }
 
@@ -236,13 +290,10 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
           path="/create-order"
           element={
             <CreateOrder
-              customers={customers}
-              products={products}
+              key={location.key}
+              initialDraft={orderFlow.restoredDraft}
               onGetQuote={handleGetQuote}
-              onCancel={() => {
-                setQuoteDraft(null);
-                navigate('/orders');
-              }}
+              onCancel={cancelOrderDraft}
             />
           }
         />
@@ -250,11 +301,13 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
           path="/quote-summary"
           element={
             <QuoteSummary
-              quote={quoteDraft}
-              products={products}
+              quote={orderFlow.quote}
+              confirmation={orderFlow.confirmation}
               onSubmitOrder={handleSubmitOrder}
-              onBack={() => navigate('/create-order')}
-              submitting={submittingOrder}
+              onBack={returnToOrderDraft}
+              onStartNewOrder={startNewOrder}
+              submitting={Boolean(orderFlow.submittingQuote)}
+              submissionError={orderFlow.submissionError}
             />
           }
         />

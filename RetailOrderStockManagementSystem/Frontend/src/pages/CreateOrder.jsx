@@ -1,180 +1,228 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../auth/authContext.jsx';
+import { requestApi } from '../services/api.js';
 import './CreateOrder.css';
 
-export default function CreateOrder({
-  customers: initialCustomers,
-  products = [],
-  onGetQuote,
-  onCancel,
-}) {
-  const [customers, setCustomers] = useState(
-    Array.isArray(initialCustomers) ? initialCustomers : []
-  );
-  const [loadingCustomers, setLoadingCustomers] = useState(
-    !Array.isArray(initialCustomers) || initialCustomers.length === 0
-  );
-  const [customerLoadError, setCustomerLoadError] = useState('');
-  const [selectedCustomerId, setSelectedCustomerId] = useState('');
-  const [items, setItems] = useState([{ productId: '', quantity: 1 }]);
-  const [error, setError] = useState('');
-  const [isRequestingQuote, setIsRequestingQuote] = useState(false);
+const PAGE_SIZE = 50;
+const MAX_QUANTITY = 2147483647;
+const GUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+const RAND = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR' });
 
+const CUSTOMER_CATALOGUE = {
+  path: '/api/customers',
+  filter: 'isActive=true',
+  label: 'customer',
+  id: (item) => item.customerId,
+  valid: (item) => typeof item.customerId === 'string' &&
+    GUID.test(item.customerId) && item.customerId !== EMPTY_GUID &&
+    typeof item.fullName === 'string' && item.fullName.trim() &&
+    typeof item.mobileNumber === 'string' &&
+    (item.email == null || typeof item.email === 'string'),
+};
+
+const PRODUCT_CATALOGUE = {
+  path: '/api/products',
+  filter: 'includeInactive=false',
+  label: 'product',
+  id: (item) => item.productId,
+  valid: (item) => Number.isInteger(item.productId) &&
+    item.productId > 0 && item.productId <= MAX_QUANTITY &&
+    typeof item.sku === 'string' && item.sku.trim() &&
+    typeof item.name === 'string' && item.name.trim() &&
+    Number.isFinite(item.unitPrice) && item.unitPrice >= 0 &&
+    Number.isInteger(item.stockQuantity) &&
+    item.stockQuantity >= 0 && item.stockQuantity <= MAX_QUANTITY,
+};
+
+async function loadCatalogue(catalogue, token, signal) {
+  const records = [];
+  const seen = new Set();
+  for (let page = 1; ; page += 1) {
+    const rows = await requestApi(
+      `${catalogue.path}?page=${page}&pageSize=${PAGE_SIZE}&${catalogue.filter}`,
+      { token, signal }
+    );
+    if (!Array.isArray(rows) || rows.length > PAGE_SIZE) {
+      throw new Error(`The server returned an invalid ${catalogue.label} page.`);
+    }
+    for (const item of rows) {
+      if (!item || typeof item.isActive !== 'boolean' || !catalogue.valid(item)) {
+        throw new Error(`The server returned incomplete or invalid ${catalogue.label} details.`);
+      }
+      const id = catalogue.id(item);
+      if (seen.has(id)) throw new Error(`The ${catalogue.label} catalogue returned duplicate records.`);
+      seen.add(id);
+      if (item.isActive) records.push(item);
+    }
+    if (rows.length < PAGE_SIZE) return records;
+  }
+}
+
+function useCatalogue(catalogue, token) {
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
-
-    async function loadCustomers() {
-      setLoadingCustomers(true);
-      setCustomerLoadError('');
-      try {
-        const response = await fetch('/api/customers', {
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          throw new Error(`Customer request failed (${response.status})`);
-        }
-
-        const data = await response.json();
-
-        if (controller.signal.aborted) return;
-
-        const list = Array.isArray(data) ? data : data?.items ?? [];
-        setCustomers(
-          list.map((customer) => ({
-            ...customer,
-            id: customer.customerId ?? customer.id,
-          }))
-        );
-      } catch (err) {
-        if (controller.signal.aborted) return;
-
-        console.error(err);
-        setCustomerLoadError(
-          'Customers could not be loaded. Refresh to try again.'
-        );
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoadingCustomers(false);
-        }
-      }
-    }
-
-    loadCustomers();
-
-    return () => controller.abort();
-  }, []);
-
-  const activeCustomers = customers.filter((c) => c.isActive !== false);
-  const activeProducts = products.filter((p) => p.isActive !== false);
-
-  function handleAddProductRow() {
-    setItems((prev) => [...prev, { productId: '', quantity: 1 }]);
-    setError('');
-  }
-
-  function handleRemoveProductRow(index) {
-    if (items.length === 1) {
-      setError('An order must contain at least one product row.');
-      return;
-    }
-    setItems((prev) => prev.filter((_, i) => i !== index));
-    setError('');
-  }
-
-  function handleFieldChange(index, field, value) {
-    setItems((prev) =>
-      prev.map((item, idx) => {
-        if (idx !== index) return item;
-        if (field === 'productId') {
-          return { ...item, productId: value };
-        }
-        if (field === 'quantity') {
-          const parsed = Number(value);
-          return {
-            ...item,
-            quantity: value === '' ? '' : Number.isNaN(parsed) ? '' : parsed,
-          };
-        }
-        return item;
-      })
-    );
-    setError('');
-  }
-
-  async function handleSubmitQuoteRequest(e) {
-    e.preventDefault();
-    setError('');
-
-    const selectedId = String(selectedCustomerId).trim();
-    if (!selectedId) {
-      setError('Please select an active customer.');
-      return;
-    }
-
-    const customer = activeCustomers.find(
-      (c) => String(c.customerId ?? c.id ?? '').trim() === selectedId
-    );
-    if (!customer) {
-      setError('Selected customer is invalid.');
-      return;
-    }
-
-    const validItems = [];
-    for (const item of items) {
-      const itemProductId = String(item.productId ?? '').trim();
-      if (!itemProductId) {
-        setError('Please select a product for all added lines.');
-        return;
-      }
-
-      const product = products.find(
-        (p) => String(p.productId ?? p.id ?? '').trim() === itemProductId
+    const { signal } = controller;
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      loadCatalogue(catalogue, token, signal).then(
+        (records) => { if (!signal.aborted) setLoaded({ attempt, records }); },
+        (error) => { if (!signal.aborted) setLoaded({ attempt, error }); }
       );
-      if (!product) {
-        setError('Selected product is invalid.');
-        return;
-      }
+    });
+    return () => controller.abort();
+  }, [catalogue, token, attempt]);
 
-      const qty = Number(item.quantity);
-      if (!Number.isInteger(qty) || qty < 1) {
-        setError(
-          `Quantity for "${product.name}" must be a positive whole number.`
-        );
-        return;
-      }
+  const result = loaded?.attempt === attempt ? loaded : null;
+  return {
+    records: result?.records ?? [],
+    loading: !result,
+    error: result?.error,
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
 
-      const stockQty = Number(product.stockQuantity ?? 0);
-      if (qty > stockQty) {
-        setError(
-          `Requested quantity (${qty}) for "${product.name}" exceeds available stock (${stockQty}).`
-        );
-        return;
-      }
+function CatalogueFeedback({ state, label }) {
+  if (state.loading) return <p role="status" className="order-footnote">Loading {label}...</p>;
+  if (state.error) {
+    return (
+      <div role="alert" className="order-error-banner">
+        <p>{state.error.message}</p>
+        {state.error.status !== 401 && state.error.status !== 403 && (
+          <button type="button" className="order-btn-cancel" onClick={state.retry}>Retry {label}</button>
+        )}
+      </div>
+    );
+  }
+  if (state.records.length === 0) return <p className="order-footnote">No active {label} are available.</p>;
+  return null;
+}
 
-      validItems.push({
-        productId: product.productId ?? product.id,
-        quantity: qty,
-      });
+function newLine(id) {
+  return { id, productId: '', quantity: '1', search: '' };
+}
+
+function quantityFromInput(value) {
+  const quantity = Number(value);
+  return /^\d+$/.test(value) && quantity >= 1 && quantity <= MAX_QUANTITY ? quantity : null;
+}
+
+export default function CreateOrder({ initialDraft, onGetQuote, onCancel }) {
+  const { token, role } = useAuth();
+  if (!token || (role !== 'Staff' && role !== 'Admin')) {
+    return (
+      <section className="order-builder">
+        <div className="order-card">
+          <h1 className="order-title">Create Order</h1>
+          <p role="alert" className="order-error-banner">
+            {!token
+              ? 'Sign in to create an order.'
+              : role == null
+                ? 'Your session role is unavailable. Sign in again to create an order.'
+                : 'Only Staff and Admin users can create orders.'}
+          </p>
+        </div>
+      </section>
+    );
+  }
+  return <OrderForm key={token} token={token} initialDraft={initialDraft} onGetQuote={onGetQuote} onCancel={onCancel} />;
+}
+
+function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
+  const customers = useCatalogue(CUSTOMER_CATALOGUE, token);
+  const products = useCatalogue(PRODUCT_CATALOGUE, token);
+  const [selectedCustomerId, setSelectedCustomerId] = useState(() => initialDraft?.customerId ?? '');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [items, setItems] = useState(() => initialDraft?.items.map((item, id) => ({
+    ...newLine(id),
+    productId: String(item.productId),
+    quantity: String(item.quantity),
+  })) ?? [newLine(0)]);
+  const nextLineId = useRef(items.length);
+  const requestingQuote = useRef(false);
+  const [quoteError, setQuoteError] = useState(null);
+  const [isRequestingQuote, setIsRequestingQuote] = useState(false);
+  const productsById = new Map(products.records.map((product) => [String(product.productId), product]));
+  const customerQuery = customerSearch.trim().toLowerCase();
+  const matchingCustomers = customers.records.filter((customer) =>
+    customer.customerId === selectedCustomerId ||
+    [customer.fullName, customer.mobileNumber, customer.email].some(
+      (value) => value?.toLowerCase().includes(customerQuery)
+    )
+  );
+  const quantities = new Map();
+  for (const item of items) {
+    const quantity = quantityFromInput(item.quantity);
+    if (item.productId && quantity !== null) {
+      quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + quantity);
+    }
+  }
+
+  const dataBlocked = customers.loading || products.loading || Boolean(customers.error || products.error);
+
+  function updateLine(id, field, value) {
+    setItems((previous) => previous.map((item) => item.id === id ? { ...item, [field]: value } : item));
+    setQuoteError(null);
+  }
+
+  async function handleSubmitQuoteRequest(event) {
+    event.preventDefault();
+    if (requestingQuote.current || dataBlocked) return;
+    setQuoteError(null);
+
+    const customer = customers.records.find((item) => item.customerId === selectedCustomerId);
+    if (!customer) {
+      setQuoteError({ message: 'Please select an active customer.' });
+      return;
+    }
+    if (items.length === 0) {
+      setQuoteError({ message: 'Add at least one product before requesting a quote.' });
+      return;
     }
 
-    const customerId = customer.customerId ?? customer.id;
-    const customerName = customer.fullName ?? customer.name ?? '';
+    const requestItems = [];
+    for (const item of items) {
+      const product = productsById.get(item.productId);
+      if (!product || product.stockQuantity === 0) {
+        setQuoteError({ message: 'Select an in-stock product for every order line.' });
+        return;
+      }
 
+      const quantity = quantityFromInput(item.quantity);
+      if (quantity === null) {
+        setQuoteError({ message: `Enter a whole quantity from 1 to ${MAX_QUANTITY} for "${product.name}".` });
+        return;
+      }
+
+      const combined = quantities.get(item.productId);
+      if (combined > product.stockQuantity) {
+        setQuoteError({
+          message: `The total requested for "${product.name}" is ${combined}. Only ${product.stockQuantity} are shown in stock.`,
+        });
+        return;
+      }
+      requestItems.push({ productId: product.productId, quantity });
+    }
+
+    requestingQuote.current = true;
     setIsRequestingQuote(true);
     try {
-      await onGetQuote({
-        customerId,
-        customerName,
-        items: validItems,
+      // App uses the name for display and sends only customerId and items to the API.
+      await onGetQuote({ customerId: customer.customerId, customerName: customer.fullName, items: requestItems });
+    } catch (error) {
+      setQuoteError({
+        message: error instanceof TypeError
+          ? 'The server returned an invalid quote. Please try again.'
+          : error.message || 'Unable to request a quote. Please try again.',
+        fields: Object.values(error.fieldErrors ?? {}).flat(),
       });
-    } catch (err) {
-      setError(err?.message || 'Unable to request quote. Please try again.');
     } finally {
+      requestingQuote.current = false;
       setIsRequestingQuote(false);
     }
   }
-
-  const displayedError = error || customerLoadError;
 
   return (
     <section className="order-builder">
@@ -182,49 +230,59 @@ export default function CreateOrder({
         <div className="order-header">
           <div>
             <h1 className="order-title">Create Order</h1>
-            <p className="order-subtitle">
-              Choose a customer, add products, then request a quote.
-            </p>
+            <p className="order-subtitle">Choose a customer, add products, then request a quote.</p>
           </div>
         </div>
 
-        {displayedError && (
+        {quoteError && (
           <div className="order-error-banner" role="alert">
-            {displayedError}
+            {quoteError.message}
+            {quoteError.fields?.filter((message) => message !== quoteError.message).map((message, index) => (
+              <div key={`${index}-${message}`}>{message}</div>
+            ))}
           </div>
         )}
 
-        <form onSubmit={handleSubmitQuoteRequest}>
+        <form onSubmit={handleSubmitQuoteRequest} noValidate>
           <div className="order-form-group">
+            <label htmlFor="order-customer-search">Find a customer</label>
+            <input
+              id="order-customer-search"
+              type="search"
+              className="order-select"
+              placeholder="Search by name, mobile number, or email"
+              value={customerSearch}
+              onChange={(event) => setCustomerSearch(event.target.value)}
+              disabled={isRequestingQuote || customers.loading || Boolean(customers.error)}
+            />
             <label htmlFor="order-cust">Customer *</label>
             <select
               id="order-cust"
               className="order-select"
               value={selectedCustomerId}
-              onChange={(e) => {
-                setSelectedCustomerId(e.target.value);
-                setError('');
+              onChange={(event) => {
+                setSelectedCustomerId(event.target.value);
+                setQuoteError(null);
               }}
-              disabled={isRequestingQuote || loadingCustomers}
+              disabled={isRequestingQuote || customers.loading || Boolean(customers.error)}
             >
-              <option value="">
-                {loadingCustomers
-                  ? 'Loading customers...'
-                  : 'Select an active customer...'}
-              </option>
-              {activeCustomers.map((c, idx) => {
-                const custId = c.customerId ?? c.id ?? idx;
-                const custName = c.fullName ?? c.name ?? 'Customer';
-                return (
-                  <option key={custId} value={custId}>
-                    {custName}
-                    {c.mobileNumber ? ` (${c.mobileNumber})` : ''}
-                  </option>
-                );
-              })}
+              <option value="">Select an active customer...</option>
+              {matchingCustomers.map((customer) => (
+                <option key={customer.customerId} value={customer.customerId}>
+                  {customer.fullName}{customer.mobileNumber ? ` (${customer.mobileNumber})` : ''}
+                </option>
+              ))}
             </select>
+            <CatalogueFeedback state={customers} label="customers" />
+            {customers.records.length > 0 && matchingCustomers.length === 0 && (
+              <p className="order-footnote">No customers match your search.</p>
+            )}
           </div>
 
+          <CatalogueFeedback state={products} label="products" />
+          {products.records.length > 0 && products.records.every((product) => product.stockQuantity === 0) && (
+            <p className="order-footnote">No active products are currently in stock.</p>
+          )}
           <div className="order-table-wrapper">
             <table className="order-table">
               <thead>
@@ -232,80 +290,87 @@ export default function CreateOrder({
                   <th>Product</th>
                   <th>Unit price</th>
                   <th>Qty</th>
-                  <th>Line total</th>
+                  <th>Estimated line total</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((item, index) => {
-                  const itemProdId = String(item.productId ?? '').trim();
-                  const targetProd = activeProducts.find(
-                    (p) => String(p.productId ?? p.id ?? '').trim() === itemProdId
+                  const product = productsById.get(item.productId);
+                  const productQuery = item.search.trim().toLowerCase();
+                  const matchingProducts = products.records.filter((entry) =>
+                    String(entry.productId) === item.productId ||
+                    entry.sku.toLowerCase().includes(productQuery) ||
+                    entry.name.toLowerCase().includes(productQuery)
                   );
-                  const linePrice = targetProd
-                    ? Number(targetProd.unitPrice ?? targetProd.price ?? 0)
-                    : 0;
-                  const qtyNum = Number(item.quantity);
-                  const lineTotal =
-                    targetProd && qtyNum > 0 ? linePrice * qtyNum : 0;
-                  const stockQty = targetProd
-                    ? Number(targetProd.stockQuantity ?? 0)
-                    : 0;
+                  const quantity = quantityFromInput(item.quantity);
+                  const combined = quantities.get(item.productId) ?? 0;
+                  const exceedsStock = product && combined > product.stockQuantity;
+                  const label = `line ${index + 1}`;
+                  const productsBlocked = isRequestingQuote || products.loading || Boolean(products.error);
 
                   return (
-                    <tr key={index}>
+                    <tr key={item.id}>
                       <td style={{ width: '40%' }}>
+                        <input
+                          type="search"
+                          className="order-select"
+                          aria-label={`Find product for ${label}`}
+                          placeholder="Search by SKU or name"
+                          value={item.search}
+                          onChange={(event) => updateLine(item.id, 'search', event.target.value)}
+                          disabled={productsBlocked}
+                        />
                         <select
                           className="order-select"
+                          aria-label={`Product for ${label}`}
                           value={item.productId}
-                          onChange={(e) =>
-                            handleFieldChange(index, 'productId', e.target.value)
-                          }
-                          disabled={isRequestingQuote}
+                          onChange={(event) => updateLine(item.id, 'productId', event.target.value)}
+                          disabled={productsBlocked}
                         >
                           <option value="">Select a product...</option>
-                          {activeProducts.map((p, pIdx) => {
-                            const prodId = p.productId ?? p.id ?? pIdx;
-                            return (
-                              <option key={prodId} value={prodId}>
-                                {p.name}
-                              </option>
-                            );
-                          })}
+                          {matchingProducts.map((entry) => (
+                            <option key={entry.productId} value={entry.productId} disabled={entry.stockQuantity === 0}>
+                              {entry.name} ({entry.sku}){entry.stockQuantity === 0 ? ' — out of stock' : ''}
+                            </option>
+                          ))}
                         </select>
-                        {targetProd && (
-                          <span
-                            className={`order-stock-label ${
-                              stockQty === 0 ? 'order-stock-error' : ''
-                            }`}
-                          >
-                            {stockQty} in stock
+                        {products.records.length > 0 && matchingProducts.length === 0 && (
+                          <span className="order-stock-label">No products match your search.</span>
+                        )}
+                        {product && (
+                          <span className={`order-stock-label${exceedsStock ? ' order-stock-error' : ''}`}>
+                            {product.stockQuantity} in stock{exceedsStock ? ` • ${combined} requested across all lines` : ''}
                           </span>
                         )}
                       </td>
-                      <td>R{linePrice.toFixed(2)}</td>
+                      <td>{product ? RAND.format(product.unitPrice) : '—'}</td>
                       <td>
                         <input
                           type="number"
+                          aria-label={`Quantity for ${label}`}
                           className="order-qty-input"
                           min="1"
+                          max={MAX_QUANTITY}
                           step="1"
                           value={item.quantity}
-                          onChange={(e) =>
-                            handleFieldChange(index, 'quantity', e.target.value)
-                          }
+                          onChange={(event) => updateLine(item.id, 'quantity', event.target.value)}
                           disabled={isRequestingQuote}
                         />
                       </td>
                       <td style={{ fontWeight: 600 }}>
-                        R{lineTotal.toFixed(2)}
+                        {product && quantity !== null ? RAND.format(product.unitPrice * quantity) : '—'}
                       </td>
                       <td>
                         <button
                           type="button"
                           className="order-remove-btn"
-                          onClick={() => handleRemoveProductRow(index)}
+                          aria-label={`Remove ${label}`}
                           title="Remove Line"
+                          onClick={() => {
+                            setItems((previous) => previous.filter((entry) => entry.id !== item.id));
+                            setQuoteError(null);
+                          }}
                           disabled={isRequestingQuote}
                         >
                           ×
@@ -321,31 +386,23 @@ export default function CreateOrder({
           <button
             type="button"
             className="order-add-btn"
-            onClick={handleAddProductRow}
+            onClick={() => {
+              const line = newLine(nextLineId.current++);
+              setItems((previous) => [...previous, line]);
+              setQuoteError(null);
+            }}
             disabled={isRequestingQuote}
           >
             + Add product
           </button>
 
           <div className="order-footer">
-            <p className="order-footnote">
-              Quantity must be 1 or more and cannot exceed stock. Only active
-              products can be added.
-            </p>
+            <p className="order-footnote">The quote confirms current prices and stock. It does not reserve stock.</p>
             <div className="order-actions">
-              <button
-                type="button"
-                className="order-btn-cancel"
-                onClick={onCancel}
-                disabled={isRequestingQuote}
-              >
+              <button type="button" className="order-btn-cancel" onClick={onCancel} disabled={isRequestingQuote}>
                 Cancel
               </button>
-              <button
-                type="submit"
-                className="order-btn-submit"
-                disabled={isRequestingQuote || loadingCustomers}
-              >
+              <button type="submit" className="order-btn-submit" disabled={isRequestingQuote || dataBlocked}>
                 {isRequestingQuote ? 'Requesting...' : 'Request Quote'}
               </button>
             </div>

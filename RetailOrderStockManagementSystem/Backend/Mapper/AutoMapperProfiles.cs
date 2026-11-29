@@ -17,7 +17,9 @@ namespace RetailOrderStockManagementSystem.Backend.Mapper
             CreateMap<Product, CreateProductRequestDto>().ReverseMap();
             CreateMap<Product, UpdateProductRequestDto>().ReverseMap();
             CreateMap<ProductResponseAdminDto, Product>().ReverseMap();
-            CreateMap<OrderResponseAdminDto, Order>().ReverseMap();
+            CreateMap<OrderResponseAdminDto, Order>().ReverseMap()
+                .ForMember(dto => dto.DiscountPercent, options => options.MapFrom(order =>
+                    order.DiscountRule == null ? 0m : order.DiscountRule.Percent));
             CreateMap<Order, OrderResponseStaffDto>().ReverseMap();
             CreateMap<User, CreateUserRequestDto>().ReverseMap();
             CreateMap<User, LogInRequestDto>().ReverseMap();

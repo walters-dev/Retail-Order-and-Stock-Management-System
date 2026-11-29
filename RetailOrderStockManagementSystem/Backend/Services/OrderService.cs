@@ -17,26 +17,22 @@ public class OrderService : IOrderService
     private readonly ICustomerRepository _customers;
     private readonly IProductRepository _products;
     private readonly IPricingService _pricing;
+    private readonly TimeProvider _clock;
 
     public OrderService(IOrderRepository orders, ICustomerRepository customers,
-        IProductRepository products, IPricingService pricing)
+        IProductRepository products, IPricingService pricing, TimeProvider clock)
     {
         _orders = orders;
         _customers = customers;
         _products = products;
         _pricing = pricing;
+        _clock = clock;
     }
 
     public async Task<List<OrderResponseAdminDto>> GetAllAsync(OrderStatus.Status? status = null)
     {
         var orders = await _orders.GetAllAsync(status);
         return orders.Select(MapToDto).ToList();
-    }
-
-    public async Task<List<OrderResponseStaffDto>> GetAllForStaffAsync(OrderStatus.Status? status = null)
-    {
-        var orders = await _orders.GetAllAsync(status);
-        return orders.Select(MapToStaffDto).ToList();
     }
 
     public async Task<OrderDetailDto?> GetByIdAsync(Guid id)
@@ -53,22 +49,19 @@ public class OrderService : IOrderService
 
     public async Task<OrderQuoteDto> QuoteAsync(CreateOrderRequestDto dto)
     {
-        var (customer, items, quote) = await CalculateAsync(dto);
+        var (_, _, quote, _) = await CalculateAsync(dto);
         return quote;
     }
 
     public async Task<OrderDetailDto> CreateAsync(CreateOrderRequestDto dto)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        if (dto.OrderDate < today)
-            throw new ValidationException("The order date cannot be in the past.");
-
-        var (customer, lines, quote) = await CalculateAsync(dto);
+        var (customer, lines, quote, discountRuleName) = await CalculateAsync(dto);
+        var today = OrderBusinessDate.Today(_clock);
 
         var order = new Order
         {
             CustomerId = customer.CustomerId,
-            OrderDate = dto.OrderDate,
+            OrderDate = today,
             CreatedAt = today,
             Status = OrderStatus.Status.Pending,
             Subtotal = quote.Subtotal,
@@ -108,28 +101,36 @@ public class OrderService : IOrderService
             }
         }
 
-        return MapToDetailDto(order);
+        var response = MapToDetailDto(order);
+        response.DiscountRuleName = discountRuleName;
+        return response;
     }
 
-    public Task<bool> ConfirmAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task ConfirmAsync(Guid id, CancellationToken cancellationToken = default) =>
+        EnsureTransitionAsync(id, _orders.ConfirmAsync(id, cancellationToken),
+            "Only a valid Pending order with sufficient stock can be confirmed.");
+
+    public Task CompleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        EnsureTransitionAsync(id, _orders.SetStatusAsync(id, OrderStatus.Status.Confirmed,
+            OrderStatus.Status.Completed, cancellationToken), "Only a Confirmed order can be completed.");
+
+    public Task CancelAsync(Guid id, CancellationToken cancellationToken = default) =>
+        EnsureTransitionAsync(id, _orders.SetStatusAsync(id, OrderStatus.Status.Pending,
+            OrderStatus.Status.Cancelled, cancellationToken), "Only a Pending order can be cancelled.");
+
+    private async Task EnsureTransitionAsync(Guid id, Task<bool> transition, string conflictMessage)
     {
-        return _orders.ConfirmAsync(id, cancellationToken);
+        if (await transition)
+            return;
 
+        if (await _orders.GetByIdAsync(id) == null)
+            throw new KeyNotFoundException($"Order {id} was not found.");
+
+        throw new OrderConflictException(conflictMessage);
     }
 
-    public Task<bool> CompleteAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return _orders.SetStatusAsync(id, OrderStatus.Status.Confirmed, 
-            OrderStatus.Status.Completed, cancellationToken);
-    }
-
-    public Task<bool> CancelAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return _orders.SetStatusAsync(id, OrderStatus.Status.Pending, 
-            OrderStatus.Status.Cancelled, cancellationToken);
-    }
-
-    private async Task<(Customer Customer, List<OrderLineItem> Lines, OrderQuoteDto Quote)> CalculateAsync(CreateOrderRequestDto request)
+    private async Task<(Customer Customer, List<OrderLineItem> Lines, OrderQuoteDto Quote, string? DiscountRuleName)>
+        CalculateAsync(CreateOrderRequestDto request)
     {
         if (request == null) 
             throw new ValidationException("An order request is required.");
@@ -140,15 +141,13 @@ public class OrderService : IOrderService
         if (request.Items == null || request.Items.Count == 0) 
             throw new ValidationException("An order must contain at least one line item.");
 
-        var customer = await _customers.GetByIdAsync(request.CustomerId);
-
-        if (customer == null || !customer.IsActive) 
-            throw new KeyNotFoundException("The customer does not exist or is inactive.");
-
-        var requested = new Dictionary<int, int>();
+        var requested = new Dictionary<int, long>();
 
         foreach (var item in request.Items)
         {
+            if (item == null)
+                throw new ValidationException("Each order line item must be a JSON object.");
+
             if (item.ProductId <= 0) 
                 throw new ValidationException("Each line item must have a valid product ID.");
 
@@ -157,9 +156,15 @@ public class OrderService : IOrderService
 
             // Combining duplicate product lines prevents the same product from
             // being validated and priced separately more than once.
-            requested[item.ProductId] = 
-                checked(requested.GetValueOrDefault(item.ProductId) + item.Quantity);
+            requested[item.ProductId] = requested.GetValueOrDefault(item.ProductId) + item.Quantity;
         }
+
+        var customer = await _customers.GetByIdAsync(request.CustomerId);
+        if (customer == null)
+            throw new KeyNotFoundException("The customer does not exist.");
+
+        if (!customer.IsActive)
+            throw new OrderConflictException("The customer is inactive.");
 
         var lines = new List<OrderLineItem>();
         var quoteLines = new List<OrderLineQuoteDto>();
@@ -168,31 +173,38 @@ public class OrderService : IOrderService
         {
             var product = await _products.GetByIdAsync(entry.Key);
 
-            if (product == null || !product.IsActive) 
-                throw new KeyNotFoundException(
-                    $"Product {entry.Key} does not exist or is inactive.");
+            if (product == null)
+                throw new KeyNotFoundException($"Product {entry.Key} does not exist.");
+
+            if (!product.IsActive)
+                throw new OrderConflictException($"Product '{product.Name}' is inactive.");
 
             if (product.UnitPrice <= 0m) 
-                throw new ValidationException(
+                throw new OrderConflictException(
                     $"Product '{product.Name}' must have a price greater than zero before it can be ordered.");
 
             if (entry.Value > product.StockQuantity)
-                throw new ValidationException(
+                throw new OrderConflictException(
                     $"Insufficient stock for '{product.Name}'. " +
                     $"Available: {product.StockQuantity}; requested: {entry.Value}.");
 
             var unitPrice = Math.Round(
                 product.UnitPrice, 2, MidpointRounding.AwayFromZero);
 
-            var lineTotal = _pricing.CalculateLineTotal(entry.Value, unitPrice);
+            var quantity = (int)entry.Value;
+            var lineTotal = _pricing.CalculateLineTotal(quantity, unitPrice);
 
-            lines.Add(new OrderLineItem 
-            { ProductId = product.ProductId, Quantity = entry.Value, 
-                UnitPrice = unitPrice, LineTotal = lineTotal });
+            lines.Add(new OrderLineItem
+            {
+                ProductId = product.ProductId,
+                Quantity = quantity,
+                UnitPrice = unitPrice,
+                LineTotal = lineTotal
+            });
 
             quoteLines.Add(new OrderLineQuoteDto 
             { ProductId = product.ProductId, ProductName = product.Name, 
-                Quantity = entry.Value, UnitPrice = unitPrice, LineTotal = lineTotal });
+                Quantity = quantity, UnitPrice = unitPrice, LineTotal = lineTotal });
         }
 
         var pricing = await _pricing.CalculateOrderTotalsAsync(
@@ -208,7 +220,7 @@ public class OrderService : IOrderService
             DiscountPercent = pricing.DiscountPercent,
             DiscountAmount = pricing.DiscountAmount,
             FinalTotal = pricing.FinalTotal
-        });
+        }, pricing.DiscountRuleName);
     }
 
     private static OrderResponseAdminDto MapToDto(Order order) => new()
