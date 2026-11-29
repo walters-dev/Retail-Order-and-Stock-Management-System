@@ -43,14 +43,14 @@ export const AuthProvider = ({ children }) => {
         console.log(result);
 
     }
-    const logout = () => {
-        setToken("");
-        setRole(null);
-        localStorage.removeItem(ROLE_KEY);
-        localStorage.removeItem(TOKEN_KEY);
-    }
+    // const logout = () => {
+    //         setToken("");
+    //         setRole(null);
+    //         localStorage.removeItem(ROLE_KEY);
+    //         localStorage.removeItem(TOKEN_KEY);
+    //     }
     return (
-        <AuthContext.Provider value={{ token, role, loginAttempt, logout }}>
+        <AuthContext.Provider value={{token, role, loginAttempt}}>
             {children}
         </AuthContext.Provider>
     )

@@ -11,9 +11,12 @@ namespace RetailOrderStockManagementSystem.Backend.DTOs
         
         [Required(ErrorMessage = "Mobile Number is required.")]
         [Phone(ErrorMessage = "Phone number must be valid")]
+        [RegularExpression( @"^(?:0|\+27)(?:5[0259]|[67][0-9]|8[1-5])[0-9]{7}$",
+        ErrorMessage = "Enter a South African mobile number, e.g. 0712345678 or +27712345678.")]
         public string MobileNumber { get; set; } = "";
-        
-        [EmailAddress(ErrorMessage = "Must be a valid email")]
+
+        [RegularExpression(@"^\s*(?:[A-Za-z0-9_%+\-]+(?:\.[A-Za-z0-9_%+\-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,})?\s*$",
+        ErrorMessage = "Enter a valid email address.")]
         [StringLength(255, ErrorMessage = "Email cannot exceed 255 characters.")]
         public string? Email { get; set; }
         //IsActive, CreatedAt, UpdatedAt isnt user inputted so do i need to make this required/validated
