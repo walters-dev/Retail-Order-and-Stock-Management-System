@@ -6,28 +6,6 @@ const AuthContext = createContext();
 const TOKEN_KEY = "token";
 const ROLE_KEY = "role";
 
-/*
- * Auth handoff
- *
- * Login saves the previous role from React state. Save JSON.stringify(result.role)
- * alongside result.token after validating both values. Otherwise a reload can
- * restore the wrong role even though the bearer token is valid.
- *
- * Read the stored role defensively. Catch malformed JSON and treat a missing
- * token or an unrecognized role as an incomplete session. Keep logout clearing
- * both stored values and both state values.
- *
- * Remove console.log(result) because the login response contains the bearer
- * token. Use a safe sign-in error message and keep tokens out of logs.
- *
- * Products, Product Management, Order Creation, and Quote Summary use the
- * context token for API calls. Their future role controls depend on a reliable
- * role after reload. A mocked browser check reproduced the stale-role issue
- * and verified that API calls still used the current token after reload.
- *
- * Verify by signing in with a different role from the stored role, reloading,
- * testing malformed stored JSON, and confirming logout clears the session.
- */
 export const AuthProvider = ({children}) => {
     const [role, setRole] = useState(JSON.parse(localStorage.getItem(ROLE_KEY), "{}"));
     const [token, setToken] = useState(localStorage.getItem(TOKEN_KEY) || "");

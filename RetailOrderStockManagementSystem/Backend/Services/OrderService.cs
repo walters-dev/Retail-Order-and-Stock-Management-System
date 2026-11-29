@@ -17,16 +17,14 @@ public class OrderService : IOrderService
     private readonly ICustomerRepository _customers;
     private readonly IProductRepository _products;
     private readonly IPricingService _pricing;
-    private readonly TimeProvider _clock;
 
     public OrderService(IOrderRepository orders, ICustomerRepository customers,
-        IProductRepository products, IPricingService pricing, TimeProvider clock)
+        IProductRepository products, IPricingService pricing)
     {
         _orders = orders;
         _customers = customers;
         _products = products;
         _pricing = pricing;
-        _clock = clock;
     }
 
     public async Task<List<OrderResponseAdminDto>> GetAllAsync(OrderStatus.Status? status = null)
@@ -56,7 +54,7 @@ public class OrderService : IOrderService
     public async Task<OrderDetailDto> CreateAsync(CreateOrderRequestDto dto)
     {
         var (customer, lines, quote, discountRuleName) = await CalculateAsync(dto);
-        var today = OrderBusinessDate.Today(_clock);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         var order = new Order
         {

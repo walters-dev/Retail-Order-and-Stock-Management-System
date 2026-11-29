@@ -1,6 +1,5 @@
 ﻿using k8s.Models;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using RetailOrderStockManagementSystem.Backend.DTOs;
@@ -11,7 +10,6 @@ namespace RetailOrderStockManagementSystem.Backend.Controllers
 {
     [ApiController]
     [Route("api/customers")]
-    [Authorize(Roles = "Staff, Admin")]
     public class CustomerController : ControllerBase
     {
         private readonly ICustomerService _customerService;

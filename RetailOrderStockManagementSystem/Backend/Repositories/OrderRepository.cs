@@ -11,12 +11,10 @@ namespace RetailOrderStockManagementSystem.Backend.Repositories;
 public class OrderRepository : IOrderRepository
 {
     private readonly RetailDbContext _retailDbContext;
-    private readonly TimeProvider _clock;
 
-    public OrderRepository(RetailDbContext retailDbContext, TimeProvider clock)
+    public OrderRepository(RetailDbContext retailDbContext)
     {
         this._retailDbContext = retailDbContext;
-        _clock = clock;
     }
 
     // GET all orders
@@ -67,7 +65,7 @@ public class OrderRepository : IOrderRepository
             order.OrderLineItems.Any(item => item.Quantity <= 0))
             return false;
 
-        var today = OrderBusinessDate.Today(_clock);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         // Acquire product row locks in the same order across concurrent confirmations.
         foreach (var line in order.OrderLineItems.GroupBy(item => item.ProductId)
                    .OrderBy(group => group.Key)
@@ -113,7 +111,7 @@ public class OrderRepository : IOrderRepository
     public async Task<bool> SetStatusAsync(Guid id, OrderStatus.Status from, 
         OrderStatus.Status to, CancellationToken cancellationToken = default)
     {
-        var today = OrderBusinessDate.Today(_clock);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         // Including the current status makes the transition conditional and
         // prevents an order from being moved through an invalid state.
         return await _retailDbContext.Orders
