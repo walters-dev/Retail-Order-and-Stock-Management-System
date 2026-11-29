@@ -10,6 +10,7 @@ namespace RetailOrderStockManagementSystem.Backend.DTOs
         [StringLength(255, ErrorMessage = "FullName cannot exceed 255 characters.")]
         public string FullName { get; set; } = "";
         [Required(ErrorMessage = "Mobile Number is required.")]
+        [Phone(ErrorMessage = "Phone number must be valid")]
         [RegularExpression(@"^(?:0|\+27)(?:5[0259]|[67][0-9]|8[1-5])[0-9]{7}$",
         ErrorMessage = "Enter a South African mobile number, e.g. 0712345678 or +27712345678.")]
         public string MobileNumber { get; set; } = "";
