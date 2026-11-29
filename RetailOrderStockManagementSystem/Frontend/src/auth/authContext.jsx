@@ -25,7 +25,7 @@ export const AuthProvider = ({children}) => {
                 setToken(result.token);
                 setRole(result.role);
                 localStorage.setItem(TOKEN_KEY, result.token);
-                localStorage.setItem(ROLE_KEY, JSON.stringify(role));
+                localStorage.setItem(ROLE_KEY, JSON.stringify(result.role));
                 //router.navigate('/',{replace: true});//goes to index
                 navigation('/');
                 //window.location.reload();
