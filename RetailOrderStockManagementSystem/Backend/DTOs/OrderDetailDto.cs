@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace RetailOrderStockManagementSystem.Backend.DTOs;
 
 /// <summary>
@@ -5,6 +7,9 @@ namespace RetailOrderStockManagementSystem.Backend.DTOs;
 /// </summary>
 public sealed class OrderDetailDto : OrderResponseAdminDto
 {
-    public CustomerOrderDto? Customer { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DiscountRuleName { get; set; }
+
+    public CustomerResponseStaffDto? Customer { get; set; }
     public List<OrderLineDetailDto> Items { get; set; } = new();
 }

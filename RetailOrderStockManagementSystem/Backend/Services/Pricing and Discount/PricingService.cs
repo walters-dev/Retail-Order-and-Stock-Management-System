@@ -6,7 +6,7 @@ namespace RetailOrderStockManagementSystem.Backend.Pricing_and_Discount;
 
 /// <summary>
 /// Calculates line totals, subtotals, discounts, and invoice-consistent final totals.
-/// Calculations use unrounded values until currency values are finalized for output.
+/// The subtotal is the sum of currency-rounded line totals.
 /// </summary>
 public sealed class PricingService : IPricingService
 {
@@ -39,17 +39,15 @@ public sealed class PricingService : IPricingService
         if (items.Count == 0)
             throw new ValidationException("An order must contain at least one line item.");
 
-        var rawSubtotal = items.Sum(item =>
-            item.Quantity * item.UnitPrice);
+        var subtotal = items.Sum(item =>
+            CalculateLineTotal(item.Quantity, item.UnitPrice));
 
         var discountRule = await _discountService.SelectDiscountRuleAsync(
-            customer, rawSubtotal);
+            customer, subtotal);
 
         var discountPercent = discountRule?.Percent ?? 0m;
-        var rawDiscountAmount = rawSubtotal * (discountPercent / 100m);
-        var subtotal = RoundCurrency(rawSubtotal);
-        var discountAmount = RoundCurrency(rawDiscountAmount);
-        var finalTotal = Math.Max(0m, RoundCurrency(subtotal - discountAmount));
+        var discountAmount = RoundCurrency(subtotal * (discountPercent / 100m));
+        var finalTotal = Math.Max(0m, subtotal - discountAmount);
 
         return new OrderPricingResult
         {
@@ -57,7 +55,8 @@ public sealed class PricingService : IPricingService
             DiscountPercent = discountPercent,
             DiscountAmount = discountAmount,
             FinalTotal = finalTotal,
-            DiscountRuleId = discountRule?.DiscountRuleId
+            DiscountRuleId = discountRule?.DiscountRuleId,
+            DiscountRuleName = discountRule?.Name
         };
     }
 

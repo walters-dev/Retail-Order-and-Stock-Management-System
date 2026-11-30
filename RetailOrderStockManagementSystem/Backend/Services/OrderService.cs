@@ -1,4 +1,4 @@
-﻿//using Azure.Core;
+//using Azure.Core;
 using RetailOrderStockManagementSystem.Backend.DTOs;
 using RetailOrderStockManagementSystem.Backend.Enums;
 using RetailOrderStockManagementSystem.Backend.Models;
@@ -53,22 +53,21 @@ public class OrderService : IOrderService
 
     public async Task<OrderQuoteDto> QuoteAsync(CreateOrderRequestDto dto)
     {
-        var (customer, items, quote) = await CalculateAsync(dto);
+        var ( customers, lines, quote) = await CalculateAsync(dto);
         return quote;
     }
 
     public async Task<OrderDetailDto> CreateAsync(CreateOrderRequestDto dto)
     {
+        var (customer, lines, quote) = await CalculateAsync(dto);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         if (dto.OrderDate < today)
-            throw new ValidationException("The order date cannot be in the past.");
-
-        var (customer, lines, quote) = await CalculateAsync(dto);
+            throw new ValidationException("Order date cannot be in the past.");
 
         var order = new Order
         {
             CustomerId = customer.CustomerId,
-            OrderDate = dto.OrderDate,
+            OrderDate = dto.OrderDate ?? today,
             CreatedAt = today,
             Status = OrderStatus.Status.Pending,
             Subtotal = quote.Subtotal,
@@ -108,28 +107,22 @@ public class OrderService : IOrderService
             }
         }
 
-        return MapToDetailDto(order);
+        var response = MapToDetailDto(order);
+        response.DiscountRuleName = quote.DiscountRuleName;
+        return response;
     }
 
-    public Task<bool> ConfirmAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return _orders.ConfirmAsync(id, cancellationToken);
+    public Task<bool> ConfirmAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _orders.ConfirmAsync(id, cancellationToken);
 
-    }
+    public Task<bool> CompleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _orders.SetStatusAsync(id, OrderStatus.Status.Confirmed, OrderStatus.Status.Completed, cancellationToken);
 
-    public Task<bool> CompleteAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return _orders.SetStatusAsync(id, OrderStatus.Status.Confirmed, 
-            OrderStatus.Status.Completed, cancellationToken);
-    }
+    public Task<bool> CancelAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _orders.SetStatusAsync(id, OrderStatus.Status.Pending, OrderStatus.Status.Cancelled, cancellationToken);
 
-    public Task<bool> CancelAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return _orders.SetStatusAsync(id, OrderStatus.Status.Pending, 
-            OrderStatus.Status.Cancelled, cancellationToken);
-    }
-
-    private async Task<(Customer Customer, List<OrderLineItem> Lines, OrderQuoteDto Quote)> CalculateAsync(CreateOrderRequestDto request)
+    private async Task<(Customer Customer, List<OrderLineItem> Lines, OrderQuoteDto Quote)>
+        CalculateAsync(CreateOrderRequestDto request)
     {
         if (request == null) 
             throw new ValidationException("An order request is required.");
@@ -140,15 +133,13 @@ public class OrderService : IOrderService
         if (request.Items == null || request.Items.Count == 0) 
             throw new ValidationException("An order must contain at least one line item.");
 
-        var customer = await _customers.GetByIdAsync(request.CustomerId);
-
-        if (customer == null || !customer.IsActive) 
-            throw new KeyNotFoundException("The customer does not exist or is inactive.");
-
-        var requested = new Dictionary<int, int>();
+        var requested = new Dictionary<int, long>();
 
         foreach (var item in request.Items)
         {
+            if (item == null)
+                throw new ValidationException("An order line is invalid. Select a product and enter a quantity for each line.");
+
             if (item.ProductId <= 0) 
                 throw new ValidationException("Each line item must have a valid product ID.");
 
@@ -157,9 +148,15 @@ public class OrderService : IOrderService
 
             // Combining duplicate product lines prevents the same product from
             // being validated and priced separately more than once.
-            requested[item.ProductId] = 
-                checked(requested.GetValueOrDefault(item.ProductId) + item.Quantity);
+            requested[item.ProductId] = requested.GetValueOrDefault(item.ProductId) + item.Quantity;
         }
+
+        var customer = await _customers.GetByIdAsync(request.CustomerId);
+        if (customer == null)
+            throw new KeyNotFoundException("The customer does not exist.");
+
+        if (!customer.IsActive)
+            throw new OrderConflictException("The customer is inactive.");
 
         var lines = new List<OrderLineItem>();
         var quoteLines = new List<OrderLineQuoteDto>();
@@ -168,31 +165,38 @@ public class OrderService : IOrderService
         {
             var product = await _products.GetByIdAsync(entry.Key);
 
-            if (product == null || !product.IsActive) 
-                throw new KeyNotFoundException(
-                    $"Product {entry.Key} does not exist or is inactive.");
+            if (product == null)
+                throw new KeyNotFoundException($"Product {entry.Key} does not exist.");
+
+            if (!product.IsActive)
+                throw new OrderConflictException($"Product '{product.Name}' is inactive.");
 
             if (product.UnitPrice <= 0m) 
-                throw new ValidationException(
+                throw new OrderConflictException(
                     $"Product '{product.Name}' must have a price greater than zero before it can be ordered.");
 
             if (entry.Value > product.StockQuantity)
-                throw new ValidationException(
+                throw new OrderConflictException(
                     $"Insufficient stock for '{product.Name}'. " +
                     $"Available: {product.StockQuantity}; requested: {entry.Value}.");
 
             var unitPrice = Math.Round(
                 product.UnitPrice, 2, MidpointRounding.AwayFromZero);
 
-            var lineTotal = _pricing.CalculateLineTotal(entry.Value, unitPrice);
+            var quantity = (int)entry.Value;
+            var lineTotal = _pricing.CalculateLineTotal(quantity, unitPrice);
 
-            lines.Add(new OrderLineItem 
-            { ProductId = product.ProductId, Quantity = entry.Value, 
-                UnitPrice = unitPrice, LineTotal = lineTotal });
+            lines.Add(new OrderLineItem
+            {
+                ProductId = product.ProductId,
+                Quantity = quantity,
+                UnitPrice = unitPrice,
+                LineTotal = lineTotal
+            });
 
             quoteLines.Add(new OrderLineQuoteDto 
             { ProductId = product.ProductId, ProductName = product.Name, 
-                Quantity = entry.Value, UnitPrice = unitPrice, LineTotal = lineTotal });
+                Quantity = quantity, UnitPrice = unitPrice, LineTotal = lineTotal });
         }
 
         var pricing = await _pricing.CalculateOrderTotalsAsync(
@@ -204,6 +208,7 @@ public class OrderService : IOrderService
             CustomerId = customer.CustomerId,
             Items = quoteLines,
             DiscountRuleId = pricing.DiscountRuleId,
+            DiscountRuleName = pricing.DiscountRuleName,
             Subtotal = pricing.Subtotal,
             DiscountPercent = pricing.DiscountPercent,
             DiscountAmount = pricing.DiscountAmount,
@@ -254,12 +259,13 @@ public class OrderService : IOrderService
         Status = order.Status,
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,
-        Customer = order.Customer == null ? null : new CustomerOrderDto
+        Customer = order.Customer == null ? null : new CustomerResponseStaffDto
         {
             CustomerId = order.Customer.CustomerId,
             FullName = order.Customer.FullName,
             MobileNumber = order.Customer.MobileNumber,
-            Email = order.Customer.Email
+            Email = order.Customer.Email,
+            IsActive = order.Customer.IsActive
         },
         Items = order.OrderLineItems.Select(line => new OrderLineDetailDto
         {

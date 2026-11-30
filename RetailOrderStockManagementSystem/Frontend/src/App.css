@@ -10,8 +10,8 @@
   padding: 24px 16px;
   background-color: black;
   color: white;
-  
- 
+
+
 }
 
 .sidebar-brand {
@@ -64,7 +64,7 @@
   }
 
   .app-sidebar {
-    
+
     flex: 0 0 auto;
     padding: 16px;
   }
@@ -78,7 +78,7 @@
   }
 }
 .sidebar-logo {
-  
+
   width: 120px;
   max-width: 100%;
   height: auto;
@@ -113,4 +113,3 @@
     flex-direction: column;
     margin-top: auto
 }
-
