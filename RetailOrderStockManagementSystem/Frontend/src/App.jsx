@@ -378,6 +378,7 @@ function AppShell() {
   const isManager = token && role === 'Manager';
 
   return (
+
     <div className="app-layout">
       <aside className="app-sidebar">
         <img src={logo} alt="redAcademy" className="sidebar-logo" />
