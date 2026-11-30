@@ -196,6 +196,12 @@
   color: rgb(173, 20, 20);
   font-weight: 600; 
   margin: 12px;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  white-space: nowrap;
+  padding: 8px 12px;
+  font-size: 14px;
   
   
 }
