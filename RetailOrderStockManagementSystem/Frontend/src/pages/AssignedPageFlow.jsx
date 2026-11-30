@@ -48,7 +48,7 @@ function isSavedOrder(order, customerId) {
     order.items.every((line) => Number.isInteger(line.orderLineItemId) && line.orderLineItemId > 0);
 }
 
-export function useAssignedPageFlow() {
+function useAssignedPageFlow() {
   const { token, role } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -124,7 +124,7 @@ export function useAssignedPageFlow() {
         method: 'POST',
         token,
         signal,
-        json: { customerId: orderRequest.customerId, items: orderRequest.items },
+        json: { customerId: orderRequest.customerId, orderDate: orderRequest.orderDate, items: orderRequest.items },
       });
 
       if (signal.aborted || orderScope.current !== scope) return;
@@ -134,7 +134,7 @@ export function useAssignedPageFlow() {
 
       setOrderFlow((previous) => ({
         ...previous,
-        quote: { ...quote, customerName: orderRequest.customerName, requestItems: orderRequest.items },
+        quote: { ...quote, customerName: orderRequest.customerName, orderDate: orderRequest.orderDate, requestItems: orderRequest.items },
       }));
       navigate('/quote-summary');
     } catch (error) {
@@ -152,7 +152,7 @@ export function useAssignedPageFlow() {
       ...previous,
       quote: null,
       submissionError: null,
-      returningDraft: { customerId: quote.customerId, items: quote.requestItems },
+      returningDraft: { customerId: quote.customerId, orderDate: quote.orderDate, items: quote.requestItems },
     }));
     navigate('/create-order', { state: { resumeOrderDraft: true } });
   }
@@ -188,7 +188,7 @@ export function useAssignedPageFlow() {
       const savedOrder = await requestApi('/api/orders', {
         method: 'POST',
         token,
-        json: { customerId: quote.customerId, items: requestItems },
+        json: { customerId: quote.customerId, orderDate: quote.orderDate, items: requestItems },
       });
 
       if (!isSavedOrder(savedOrder, quote.customerId)) {
@@ -228,6 +228,8 @@ export function useAssignedPageFlow() {
   const editorKey = activeProduct?.productId ?? activeProduct?.id ?? 'new';
 
   return {
+    token,
+    role,
     productProps: {
       onEditProduct: setSelectedProduct,
     },
@@ -261,4 +263,9 @@ export function useAssignedPageFlow() {
       submissionError: unverifiedSave ?? orderFlow.submissionError,
     },
   };
+}
+
+export function AssignedPageFlow({ children }) {
+  const flow = useAssignedPageFlow();
+  return children(flow);
 }

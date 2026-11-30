@@ -134,6 +134,8 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
   const customers = useCatalogue(CUSTOMER_CATALOGUE, token);
   const products = useCatalogue(PRODUCT_CATALOGUE, token);
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => initialDraft?.customerId ?? '');
+  const today = new Date().toISOString().slice(0, 10);
+  const [orderDate, setOrderDate] = useState(() => initialDraft?.orderDate ?? today);
   const [customerSearch, setCustomerSearch] = useState('');
   const [items, setItems] = useState(() => initialDraft?.items.map((item, id) => ({
     ...newLine(id),
@@ -210,7 +212,11 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
     setIsRequestingQuote(true);
     try {
       // App uses the name for display and sends only customerId and items to the API.
-      await onGetQuote({ customerId: customer.customerId, customerName: customer.fullName, items: requestItems });
+      if (!orderDate || orderDate < new Date().toISOString().slice(0, 10)) {
+        setQuoteError({ message: 'Select today or a future order date (UTC).' });
+        return;
+      }
+      await onGetQuote({ customerId: customer.customerId, customerName: customer.fullName, orderDate, items: requestItems });
     } catch (error) {
       setQuoteError({
         message: error instanceof TypeError
@@ -244,6 +250,11 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
         )}
 
         <form onSubmit={handleSubmitQuoteRequest} noValidate>
+          <div className="order-form-group">
+            <label htmlFor="order-date">Order date (UTC)</label>
+            <input id="order-date" type="date" className="order-select" min={today} value={orderDate}
+              onChange={(event) => setOrderDate(event.target.value)} disabled={isRequestingQuote} required />
+          </div>
           <div className="order-form-group">
             <label htmlFor="order-customer-search">Find a customer</label>
             <input

@@ -115,6 +115,7 @@ function QuoteReview({ quote, onSubmitOrder, onBack, submitting, submissionError
 
         <div className="quote-summary-meta">
           {customerName && <>Customer: <strong>{customerName}</strong><br /></>}
+          {quote.orderDate && <>Order date: <strong>{quote.orderDate}</strong><br /></>}
           Customer ID: <strong>{quote.customerId}</strong>
         </div>
 

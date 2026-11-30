@@ -61,11 +61,13 @@ public class OrderService : IOrderService
     {
         var (customer, lines, quote, discountRuleName) = await CalculateAsync(dto);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (dto.OrderDate < today)
+            throw new ValidationException("Order date cannot be in the past.");
 
         var order = new Order
         {
             CustomerId = customer.CustomerId,
-            OrderDate = today,
+            OrderDate = dto.OrderDate ?? today,
             CreatedAt = today,
             Status = OrderStatus.Status.Pending,
             Subtotal = quote.Subtotal,
