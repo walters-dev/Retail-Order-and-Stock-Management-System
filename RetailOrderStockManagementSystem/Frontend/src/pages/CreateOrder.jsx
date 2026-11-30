@@ -134,6 +134,8 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
   const customers = useCatalogue(CUSTOMER_CATALOGUE, token);
   const products = useCatalogue(PRODUCT_CATALOGUE, token);
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => initialDraft?.customerId ?? '');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const customerInput = useRef(null);
   const today = new Date().toISOString().slice(0, 10);
   const [orderDate, setOrderDate] = useState(() => initialDraft?.orderDate ?? today);
   const [items, setItems] = useState(() => initialDraft?.items.map((item, id) => ({
@@ -146,6 +148,13 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
   const [quoteError, setQuoteError] = useState(null);
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
   const productsById = new Map(products.records.map((product) => [String(product.productId), product]));
+  const customerQuery = customerSearch.trim().toLowerCase();
+  const matchingCustomers = customers.records.filter((customer) =>
+    [customer.fullName, customer.mobileNumber, customer.email].some(
+      (value) => value?.toLowerCase().includes(customerQuery)
+    )
+  );
+  const selectedCustomer = customers.records.find((customer) => customer.customerId === selectedCustomerId);
   const quantities = new Map();
   for (const item of items) {
     const quantity = quantityFromInput(item.quantity);
@@ -248,25 +257,45 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
               onChange={(event) => setOrderDate(event.target.value)} disabled={isRequestingQuote} required />
           </div>
           <div className="order-form-group">
-            <label htmlFor="order-cust">Find a customer</label>
-            <select
-              id="order-cust"
+            <label htmlFor="order-customer-search">Find a customer</label>
+            <input
+              id="order-customer-search"
+              ref={customerInput}
+              type="search"
               className="order-select"
-              value={selectedCustomerId}
+              placeholder="Search by name, mobile number, or email"
+              value={selectedCustomer?.fullName ?? customerSearch}
               onChange={(event) => {
-                setSelectedCustomerId(event.target.value);
+                setSelectedCustomerId('');
+                setCustomerSearch(event.target.value);
                 setQuoteError(null);
               }}
               disabled={isRequestingQuote || customers.loading || Boolean(customers.error)}
-            >
-              <option value="">Select an active customer...</option>
-              {customers.records.map((customer) => (
-                <option key={customer.customerId} value={customer.customerId}>
-                  {customer.fullName}{customer.mobileNumber ? ` (${customer.mobileNumber})` : ''}
-                </option>
-              ))}
-            </select>
+            />
             <CatalogueFeedback state={customers} label="customers" />
+            {customerQuery && !selectedCustomer && matchingCustomers.length > 0 && (
+              <ul className="order-customer-results" aria-label="Matching customers">
+                {matchingCustomers.map((customer) => (
+                  <li key={customer.customerId}>
+                    <button
+                      type="button"
+                      disabled={isRequestingQuote}
+                      onClick={() => {
+                        setSelectedCustomerId(customer.customerId);
+                        setCustomerSearch('');
+                        setQuoteError(null);
+                        customerInput.current?.focus();
+                      }}
+                    >
+                      {customer.fullName}{customer.mobileNumber ? ` (${customer.mobileNumber})` : ''}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {customerQuery && !customers.loading && !customers.error && matchingCustomers.length === 0 && (
+              <p role="status" className="order-footnote">No customers match your search.</p>
+            )}
           </div>
 
           <CatalogueFeedback state={products} label="products" />

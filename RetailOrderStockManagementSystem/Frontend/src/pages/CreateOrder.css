@@ -62,6 +62,34 @@
   border-color: #000000;
 }
 
+.order-customer-results {
+  width: 100%;
+  max-width: 400px;
+  max-height: 14rem;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+
+.order-customer-results button {
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: white;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+
+.order-customer-results button:hover,
+.order-customer-results button:focus-visible {
+  background: #f1f5f9;
+}
+
 /* Items Table & Rows */
 .order-table-wrapper {
   margin-top: 16px;
