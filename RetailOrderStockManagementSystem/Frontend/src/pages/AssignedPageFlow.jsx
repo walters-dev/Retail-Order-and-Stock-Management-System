@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authContext.jsx';
-import { requestApi } from '../services/api.js';
+import { requestApi } from '../api/api.js';
 
 function newOrderFlow(token, locationKey) {
   return {

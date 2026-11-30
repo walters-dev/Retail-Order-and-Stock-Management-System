@@ -130,7 +130,7 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () => 
         _orderService.ConfirmAsync(id, cancellationToken), 
-        "Order confirmed; stock was reduced.", cancellationToken);
+        "Order confirmed stock was reduced.", cancellationToken);
 
     }
 

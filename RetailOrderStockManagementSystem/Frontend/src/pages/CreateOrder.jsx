@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/authContext.jsx';
-import { requestApi } from '../services/api.js';
+import { requestApi } from '../api/api.js';
 import './CreateOrder.css';
 
 const PAGE_SIZE = 50;

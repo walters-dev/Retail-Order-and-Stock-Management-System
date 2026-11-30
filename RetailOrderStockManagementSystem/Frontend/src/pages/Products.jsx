@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../auth/authContext.jsx';
-import { requestApi } from '../services/api.js';
+import { requestApi } from '../api/api.js';
 import './Products.css';
 
 const LOW_STOCK_THRESHOLD = 50;
