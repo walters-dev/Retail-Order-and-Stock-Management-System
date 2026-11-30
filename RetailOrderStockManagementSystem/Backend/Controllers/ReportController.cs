@@ -28,6 +28,7 @@ namespace RetailOrderStockManagementSystem.Backend.Controllers
         [HttpGet("low-stock")]
         public async Task<IActionResult> GetLowStockReport([FromQuery] ProductQueryParameters productQuery)
         {
+            productQuery.MaxStock = 20;
             return Ok( await _service.GetLowStockAsync(productQuery));
         }
     }
