@@ -11,6 +11,7 @@ namespace RetailOrderStockManagementSystem.Backend.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/orders")]
+[OrderExceptionFilter]
 [Authorize(Roles = "Admin, Staff")]
 public class OrdersController : ControllerBase
 {
