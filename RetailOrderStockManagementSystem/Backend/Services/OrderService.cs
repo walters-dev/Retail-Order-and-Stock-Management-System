@@ -53,13 +53,13 @@ public class OrderService : IOrderService
 
     public async Task<OrderQuoteDto> QuoteAsync(CreateOrderRequestDto dto)
     {
-        var ( customers, lines, quote, discountRuleName) = await CalculateAsync(dto);
+        var ( customers, lines, quote) = await CalculateAsync(dto);
         return quote;
     }
 
     public async Task<OrderDetailDto> CreateAsync(CreateOrderRequestDto dto)
     {
-        var (customer, lines, quote, discountRuleName) = await CalculateAsync(dto);
+        var (customer, lines, quote) = await CalculateAsync(dto);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         if (dto.OrderDate < today)
             throw new ValidationException("Order date cannot be in the past.");
@@ -108,7 +108,7 @@ public class OrderService : IOrderService
         }
 
         var response = MapToDetailDto(order);
-        response.DiscountRuleName = discountRuleName;
+        response.DiscountRuleName = quote.DiscountRuleName;
         return response;
     }
 
@@ -121,7 +121,7 @@ public class OrderService : IOrderService
     public Task<bool> CancelAsync(Guid id, CancellationToken cancellationToken = default) =>
         _orders.SetStatusAsync(id, OrderStatus.Status.Pending, OrderStatus.Status.Cancelled, cancellationToken);
 
-    private async Task<(Customer Customer, List<OrderLineItem> Lines, OrderQuoteDto Quote, string? DiscountRuleName)>
+    private async Task<(Customer Customer, List<OrderLineItem> Lines, OrderQuoteDto Quote)>
         CalculateAsync(CreateOrderRequestDto request)
     {
         if (request == null) 
@@ -213,7 +213,7 @@ public class OrderService : IOrderService
             DiscountPercent = pricing.DiscountPercent,
             DiscountAmount = pricing.DiscountAmount,
             FinalTotal = pricing.FinalTotal
-        }, pricing.DiscountRuleName);
+        });
     }
 
     private static OrderResponseAdminDto MapToDto(Order order) => new()
