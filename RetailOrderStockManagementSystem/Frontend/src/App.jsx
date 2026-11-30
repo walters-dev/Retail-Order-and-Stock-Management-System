@@ -8,7 +8,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
-} from 'react-router';
+} from 'react-router-dom';
 import Customers from './pages/Customers.jsx';
 import Products from './pages/Products.jsx';
 import ProductManagement from './pages/ProductManagement.jsx';
@@ -16,16 +16,24 @@ import CreateOrder from './pages/CreateOrder.jsx';
 import QuoteSummary from './pages/QuoteSummary.jsx';
 import Orders from './pages/Orders.jsx';
 import OrderDetails from './pages/OrderDetails.jsx';
-import './App.css';
 import Login from './pages/Login.jsx';
 import Reports from './pages/Reports.jsx';
+import Register from './pages/Register.jsx';
+import logo from './assets/logo.png';
 import { AuthProvider, useAuth } from './auth/authContext.jsx';
 import { requestApi } from './services/api.js';
+import './App.css';
 
 function newOrderFlow(token, locationKey) {
   return {
-    token, locationKey, quote: null, returningDraft: null, restoredDraft: null,
-    confirmation: null, submittingQuote: null, submissionError: null,
+    token,
+    locationKey,
+    quote: null,
+    returningDraft: null,
+    restoredDraft: null,
+    confirmation: null,
+    submittingQuote: null,
+    submissionError: null,
   };
 }
 
@@ -43,14 +51,15 @@ function isOrderQuote(quote, customerId) {
 }
 
 function isOrderId(id) {
-  return typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
+  return typeof id === 'string' &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
     id !== '00000000-0000-0000-0000-000000000000';
 }
 
 function isSavedOrder(order, customerId) {
-  if (!isOrderQuote(order, customerId) || !isOrderId(order.orderId) || order.status !== 'Pending' ||
-      typeof order.orderDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(order.orderDate) ||
-      order.orderDate.startsWith('0000-')) {
+  if (!isOrderQuote(order, customerId) || !isOrderId(order.orderId) ||
+      order.status !== 'Pending' || typeof order.orderDate !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(order.orderDate) || order.orderDate.startsWith('0000-')) {
     return false;
   }
 
@@ -60,16 +69,26 @@ function isSavedOrder(order, customerId) {
     order.items.every((line) => Number.isInteger(line.orderLineItemId) && line.orderLineItemId > 0);
 }
 
+function RequireRole({ roles, children }) {
+  const { token, role } = useAuth();
+
+  if (!token) return <Navigate to="/login" replace />;
+  if (!roles.includes(role)) return <p>Access denied.</p>;
+
+  return children;
+}
+
 function AppWorkspace({ selectedProduct, setSelectedProduct }) {
-  const { token } = useAuth();
+  const { token, role } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [productsError, setProductsError] = useState('');
-
   const [orderFlow, setOrderFlow] = useState(() => newOrderFlow(token, location.key));
+  // A new draft or quote must not clear an unverified save.
+  const [unverifiedSave, setUnverifiedSave] = useState(null);
   const quoteRequest = useRef(null);
   const orderSubmission = useRef(null);
   const orderScope = useRef(null);
@@ -95,6 +114,7 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   useLayoutEffect(() => {
     const refreshController = new AbortController();
     orderScope.current = { refreshSignal: refreshController.signal };
+
     return () => {
       refreshController.abort();
       quoteRequest.current?.abort();
@@ -110,15 +130,17 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
       setLoadingProducts(false);
       return;
     }
+
     setLoadingProducts(true);
     setProductsError('');
+
     try {
       const data = await requestApi('/api/products', { token, signal });
       if (signal?.aborted) return;
       setProducts(Array.isArray(data) ? data : data?.items ?? []);
-    } catch (err) {
+    } catch (error) {
       if (signal?.aborted) return;
-      setProductsError(err.message || 'Unable to load products.');
+      setProductsError(error.message || 'Unable to load products.');
     } finally {
       if (!signal?.aborted) setLoadingProducts(false);
     }
@@ -126,7 +148,6 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    // Skip the first load if React's development effect cleanup has already run.
     queueMicrotask(() => {
       if (!controller.signal.aborted) fetchProducts({ signal: controller.signal });
     });
@@ -135,19 +156,20 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
 
   const categories = useMemo(() => {
     const unique = new Set(
-      products
-        .map((p) => String(p?.category ?? '').trim())
-        .filter((c) => c && c !== 'ALL')
+      products.map((product) => String(product?.category ?? '').trim())
+        .filter((category) => category && category !== 'ALL')
     );
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
   }, [products]);
 
   async function handleGetQuote(orderRequest) {
     if (!token || quoteRequest.current) return;
+
     const scope = orderScope.current;
     const controller = new AbortController();
     quoteRequest.current = controller;
     const { signal } = controller;
+
     try {
       const quote = await requestApi('/api/orders/quote', {
         method: 'POST',
@@ -155,10 +177,12 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
         signal,
         json: { customerId: orderRequest.customerId, items: orderRequest.items },
       });
+
       if (signal.aborted || orderScope.current !== scope) return;
       if (!isOrderQuote(quote, orderRequest.customerId)) {
         throw new Error('The server returned an incomplete quote. Please try again.');
       }
+
       setOrderFlow((previous) => ({
         ...previous,
         quote: { ...quote, customerName: orderRequest.customerName, requestItems: orderRequest.items },
@@ -174,6 +198,7 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   function returnToOrderDraft() {
     const quote = orderFlow.quote;
     if (!quote || orderFlow.submittingQuote) return;
+
     setOrderFlow((previous) => ({
       ...previous,
       quote: null,
@@ -184,8 +209,11 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   }
 
   function cancelOrderDraft() {
-    setOrderFlow((previous) => ({ ...newOrderFlow(token, location.key), submittingQuote: previous.submittingQuote }));
-    navigate('/orders');
+    setOrderFlow((previous) => ({
+      ...newOrderFlow(token, location.key),
+      submittingQuote: previous.submittingQuote,
+    }));
+    navigate(role === 'Admin' ? '/orders' : '/customers');
   }
 
   function startNewOrder() {
@@ -195,25 +223,25 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
 
   async function handleSubmitOrder() {
     const quote = orderFlow.quote;
-    if (!quote || orderFlow.submissionError || orderSubmission.current?.token === token) return;
+    if (!quote || orderFlow.submissionError || unverifiedSave ||
+        orderSubmission.current?.token === token) return;
+
     const scope = orderScope.current;
     if (!scope) return;
+
     const submission = { token };
     orderSubmission.current = submission;
     const { requestItems, ...quoted } = quote;
 
     setOrderFlow((previous) => ({ ...previous, submittingQuote: quote }));
+
     try {
       const savedOrder = await requestApi('/api/orders', {
         method: 'POST',
         token,
-        json: {
-          customerId: quote.customerId,
-          items: requestItems,
-        },
+        json: { customerId: quote.customerId, items: requestItems },
       });
 
-      if (orderScope.current !== scope) return;
       if (!isSavedOrder(savedOrder, quote.customerId)) {
         throw Object.assign(new Error('The saved order response is incomplete.'), {
           verificationOrderId: savedOrder?.customerId === quote.customerId && isOrderId(savedOrder.orderId)
@@ -222,12 +250,18 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
         });
       }
 
+      if (orderScope.current !== scope) return;
+
       setOrderFlow({
         ...newOrderFlow(token, location.key),
         confirmation: { quoted, savedOrder },
       });
       fetchProducts({ signal: scope.refreshSignal });
     } catch (error) {
+      const explicitlyRejected = [400, 401, 403, 404, 409].includes(error.status);
+      if (!explicitlyRejected) {
+        setUnverifiedSave(error);
+      }
       if (orderScope.current === scope) {
         setOrderFlow((previous) => ({ ...previous, submissionError: error }));
       }
@@ -247,78 +281,87 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   return (
     <div className="app-content">
       <Routes>
-        <Route path="/orders/:orderId" element={<OrderDetails />} />
-        <Route path="/orders" element={<Orders />} />
-        <Route path="/" element={<Navigate to="/customers" replace />} />
-        <Route path="/customers" element={<Customers />} />
+        <Route path="/" element={<Navigate to={role === 'Manager' ? '/reports' : '/customers'} replace />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/customers" element={<RequireRole roles={['Admin', 'Staff']}><Customers /></RequireRole>} />
+        <Route path="/orders" element={<RequireRole roles={['Admin']}><Orders /></RequireRole>} />
+        <Route path="/orders/:orderId" element={<RequireRole roles={['Admin', 'Staff']}><OrderDetails /></RequireRole>} />
+        <Route path="/reports" element={<RequireRole roles={['Admin', 'Manager']}><Reports /></RequireRole>} />
+        <Route path="/register" element={<RequireRole roles={['Manager']}><Register /></RequireRole>} />
         <Route
           path="/products"
           element={
-            <Products
-              products={products}
-              loading={loadingProducts}
-              error={productsError}
-              onRefresh={fetchProducts}
-              onEditProduct={(product) => setSelectedProduct(product)}
-            />
+            <RequireRole roles={['Admin', 'Staff']}>
+              <Products
+                products={products}
+                loading={loadingProducts}
+                error={productsError}
+                onRefresh={fetchProducts}
+                onEditProduct={setSelectedProduct}
+              />
+            </RequireRole>
           }
         />
         <Route
           path="/product-management"
           element={
-            <ProductManagement
-              key={editorKey}
-              products={products}
-              categories={categories}
-              selectedProduct={activeProduct}
-              onSelectProduct={(product) => setSelectedProduct(product)}
-              loading={loadingProducts}
-              onRefresh={fetchProducts}
-              onSaved={() => {
-                setSelectedProduct(null);
-                fetchProducts();
-                navigate('/product-management', { replace: true, state: null });
-              }}
-              onCancel={() => {
-                setSelectedProduct(null);
-                navigate('/products', { state: null });
-              }}
-            />
+            <RequireRole roles={['Admin']}>
+              <ProductManagement
+                key={editorKey}
+                products={products}
+                categories={categories}
+                selectedProduct={activeProduct}
+                onSelectProduct={setSelectedProduct}
+                loading={loadingProducts}
+                onRefresh={fetchProducts}
+                onSaved={() => {
+                  setSelectedProduct(null);
+                  fetchProducts();
+                  navigate('/product-management', { replace: true, state: null });
+                }}
+                onCancel={() => {
+                  setSelectedProduct(null);
+                  navigate('/products', { state: null });
+                }}
+              />
+            </RequireRole>
           }
         />
         <Route
           path="/create-order"
           element={
-            <CreateOrder
-              key={location.key}
-              initialDraft={orderFlow.restoredDraft}
-              onGetQuote={handleGetQuote}
-              onCancel={cancelOrderDraft}
-            />
+            <RequireRole roles={['Admin', 'Staff']}>
+              <CreateOrder
+                key={location.key}
+                initialDraft={orderFlow.restoredDraft}
+                onGetQuote={handleGetQuote}
+                onCancel={cancelOrderDraft}
+              />
+            </RequireRole>
           }
         />
         <Route
           path="/quote-summary"
           element={
-            <QuoteSummary
-              quote={orderFlow.quote}
-              confirmation={orderFlow.confirmation}
-              onSubmitOrder={handleSubmitOrder}
-              onBack={returnToOrderDraft}
-              onStartNewOrder={startNewOrder}
-              submitting={Boolean(orderFlow.submittingQuote)}
-              submissionError={orderFlow.submissionError}
-            />
+            <RequireRole roles={['Admin', 'Staff']}>
+              <QuoteSummary
+                quote={orderFlow.quote}
+                confirmation={orderFlow.confirmation}
+                onSubmitOrder={handleSubmitOrder}
+                onBack={returnToOrderDraft}
+                onStartNewOrder={startNewOrder}
+                submitting={Boolean(orderFlow.submittingQuote)}
+                submissionError={unverifiedSave ?? orderFlow.submissionError}
+              />
+            </RequireRole>
           }
         />
-        <Route path="/login" element={<Login />} />
-        <Route path="/reports" element={<Reports />} />
         <Route
           path="*"
           element={
             <main>
               <h1>Page not found</h1>
-              <Link to="/customers">Go to Customers</Link>
+              <Link to="/">Go to home</Link>
             </main>
           }
         />
@@ -327,63 +370,74 @@ function AppWorkspace({ selectedProduct, setSelectedProduct }) {
   );
 }
 
-export default function App() {
+function AppShell() {
+  const { token, role, logout } = useAuth();
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const canWorkWithOrders = token && ['Admin', 'Staff'].includes(role);
+  const isAdmin = token && role === 'Admin';
+  const isManager = token && role === 'Manager';
 
   return (
     <div className="app-layout">
       <aside className="app-sidebar">
+        <img src={logo} alt="redAcademy" className="sidebar-logo" />
         <p className="sidebar-brand">
           Retail Order
           <br />
           &amp; Stock
         </p>
 
+        {token && role && (
+          <div className="user-role-wrapper">
+            <span className="user-role-tag">Logged in as {role}</span>
+          </div>
+        )}
+
         <nav aria-label="Main navigation">
-          <NavLink to="/customers" className="sidebar-link">
-            Customers
-          </NavLink>
-
-          <NavLink to="/products" className="sidebar-link">
-            Products
-          </NavLink>
-
-          <NavLink to="/product-management" className="sidebar-link">
-            Product Management
-          </NavLink>
-
-          <NavLink to="/create-order" className="sidebar-link">
-            Create Order
-          </NavLink>
-
-          <NavLink to="/quote-summary" className="sidebar-link">
-            Quote Summary
-          </NavLink>
-
-          <NavLink to="/orders" className="sidebar-link">
-            Orders
-          </NavLink>
-
-          <NavLink to="/reports" className="sidebar-link">
-            Reports
-          </NavLink>
+          {canWorkWithOrders && (
+            <>
+              <NavLink to="/customers" className="sidebar-link">Customers</NavLink>
+              <NavLink to="/products" className="sidebar-link">Products</NavLink>
+            </>
+          )}
+          {isAdmin && (
+            <NavLink to="/product-management" className="sidebar-link">Product Management</NavLink>
+          )}
+          {canWorkWithOrders && (
+            <>
+              <NavLink to="/create-order" className="sidebar-link">Create Order</NavLink>
+              <NavLink to="/quote-summary" className="sidebar-link">Quote Summary</NavLink>
+            </>
+          )}
+          {isAdmin && <NavLink to="/orders" className="sidebar-link">Orders</NavLink>}
+          {(isAdmin || isManager) && (
+            <NavLink to="/reports" className="sidebar-link">Reports</NavLink>
+          )}
+          {isManager && <NavLink to="/register" className="sidebar-link">Register</NavLink>}
         </nav>
+
+        {token && (
+          <button type="button" className="sidebar-logout" onClick={logout}>Log out</button>
+        )}
       </aside>
 
-      <AuthProvider>
-        <AppWorkspace
-          selectedProduct={selectedProduct}
-          setSelectedProduct={setSelectedProduct}
-        />
-      </AuthProvider>
+      <AppWorkspace
+        selectedProduct={selectedProduct}
+        setSelectedProduct={setSelectedProduct}
+      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppShell />
+    </AuthProvider>
   );
 }
 
 /* eslint-disable react-refresh/only-export-components */
 export const router = createBrowserRouter([
-  {
-    path: '/*',
-    element: <App />,
-  },
+  { path: '/*', element: <App /> },
 ]);
