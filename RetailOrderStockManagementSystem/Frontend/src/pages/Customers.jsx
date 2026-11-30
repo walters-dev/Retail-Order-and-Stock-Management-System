@@ -11,7 +11,7 @@ const blankCustomer = {
 const TOKEN_KEY = "token";
 export default function Customers ()  {
  const { token } = useAuth()
- 
+
   const [customers, setCustomers] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -21,9 +21,9 @@ export default function Customers ()  {
   const [hasNextPage, setHasNextPage] = useState(false)
   const [selectedCustomer, setSelectedCustomer] = useState(null)
   const [formError, setFormError] = useState('')
-  /* isSaving tracks a contact-details save. 
-  isDeactivating tracks a status change. 
-  isBusy becomes true when either operation is running, 
+  /* isSaving tracks a contact-details save.
+  isDeactivating tracks a status change.
+  isBusy becomes true when either operation is running,
   using the same || operator as C#. */
   const [isSaving, setIsSaving] = useState(false)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
@@ -145,14 +145,14 @@ export default function Customers ()  {
         method: isEditing ? 'PUT' : 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': (`Bearer ${token}`) 
+          'Authorization': (`Bearer ${token}`)
         },
         body: JSON.stringify(request),
       })
 
-      
 
-      
+
+
 
       if (!response.ok) {
         const problem = await response.json().catch(() => null)
@@ -213,7 +213,7 @@ export default function Customers ()  {
       { method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': (`Bearer ${token}`) 
+          'Authorization': (`Bearer ${token}`)
         },
        }
     )
@@ -284,7 +284,7 @@ export default function Customers ()  {
             + Add Customer
           </button>
 
-        
+
           <table>
             <thead>
               <tr>
@@ -456,4 +456,3 @@ export default function Customers ()  {
     </main>
   )
 }
-

@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RetailOrderStockManagementSystem.Backend.DTOs;
 using RetailOrderStockManagementSystem.Backend.Enums;
@@ -130,7 +130,7 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () => 
         _orderService.ConfirmAsync(id, cancellationToken), 
-        "Order confirmed; stock was reduced.", cancellationToken);
+        "Order confirmed stock was reduced.", cancellationToken);
 
     }
 
