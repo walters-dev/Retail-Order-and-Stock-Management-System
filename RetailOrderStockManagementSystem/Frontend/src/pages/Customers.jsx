@@ -8,7 +8,7 @@ const blankCustomer = {
   email: '',
   isActive: true,
 }
-
+const TOKEN_KEY = "token";
 export default function Customers ()  {
  const { token } = useAuth()
  
