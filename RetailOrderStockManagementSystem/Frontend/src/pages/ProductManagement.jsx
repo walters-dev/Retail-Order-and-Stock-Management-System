@@ -169,9 +169,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
     ? products.filter((product) => product.sku.toLowerCase().includes(query) || product.name.toLowerCase().includes(query))
     : [];
 
-  const displayedProducts = showInactiveProducts
-    ? products.filter((product) => !product.isActive)
-    : matchingProducts.slice(0, 6);
+  const inactiveProducts = products.filter((product) => !product.isActive);
 
   const isEditing = selection !== null;
   const currentDetail = detail?.selection === selection && detail?.token === token ? detail : null;
@@ -279,7 +277,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
         return;
       }
 
-      const message = `${pendingPayload.reactivation ? 'Reactivated' : id ? 'Updated' : 'Saved'} "${payload.name}" (${payload.sku}).`;
+      const message = `${id ? 'Updated' : 'Saved'} "${payload.name}" (${payload.sku}).`;
       setStatusMessage(message);
       setPendingPayload(null);
       setSelection(null);
@@ -343,14 +341,15 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
             <button
               type="button"
               className="product-management-secondary-button"
-              aria-expanded={showInactiveProducts}
-              aria-controls="product-management-lookup"
-              onClick={() => setShowInactiveProducts((visible) => !visible)}
+              onClick={() => {
+                if (!showInactiveProducts) setLookupAttempt((attempt) => attempt + 1);
+                setShowInactiveProducts(!showInactiveProducts);
+              }}
               disabled={isSaving}
             >
-              Inactive Products
+              {showInactiveProducts ? 'Back to Product Management' : 'Inactive Products'}
             </button>
-            {isEditing && (
+            {!showInactiveProducts && isEditing && (
               <button type="button" className="product-management-secondary-button" onClick={handleResetNew} disabled={isSaving}>
                 + New Product
               </button>
@@ -358,9 +357,9 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
           </div>
         </div>
 
-        <div id="product-management-lookup" className="product-management-lookup">
+        <div className="product-management-lookup">
           {showInactiveProducts ? (
-            <p className="product-management-hint">Select an inactive product to open it for editing.</p>
+            <h2 className="product-management-inactive-title">Inactive Products</h2>
           ) : (
             <>
               <label htmlFor="prod-lookup">Find product to edit (SKU or name)</label>
@@ -383,141 +382,150 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
               </button>
             </div>
           )}
-          {currentCatalogue?.products && displayedProducts.length === 0 && (
-            showInactiveProducts ? (
-              <p className="product-management-hint">No inactive products are available.</p>
-            ) : products.length === 0 ? (
-              <p className="product-management-hint">No products are available yet.</p>
-            ) : query && (
-              <p className="product-management-hint">No products match your search.</p>
-            )
+          {showInactiveProducts ? (
+            currentCatalogue?.products && (inactiveProducts.length > 0 ? (
+              <ul className="product-management-lookup-results product-management-inactive-results">
+                {inactiveProducts.map((item) => (
+                  <li key={item.productId} className="product-management-inactive-row">
+                    <div>
+                      <span className="product-management-sku">{item.sku}</span>{' '}
+                      <span>{item.name}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="product-management-secondary-button"
+                      aria-label={`Reactivate ${item.name} (${item.sku})`}
+                      onClick={() => selectProduct(item)}
+                    >
+                      Reactivate
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="product-management-hint">No inactive products were returned by the server.</p>)
+          ) : (
+            <>
+              {currentCatalogue?.products && (
+                products.length === 0 ? (
+                  <p className="product-management-hint">No products are available yet.</p>
+                ) : query && matchingProducts.length === 0 && (
+                  <p className="product-management-hint">No products match your search.</p>
+                )
+              )}
+              {matchingProducts.length > 0 && (
+                <ul className="product-management-lookup-results">
+                  {matchingProducts.slice(0, 6).map((item) => (
+                    <li key={item.productId}>
+                      <button type="button" className="product-management-lookup-item" onClick={() => selectProduct(item)} disabled={isSaving}>
+                        <span className="product-management-sku">{item.sku}</span>
+                        <span>{item.name}</span>
+                        <span className="product-management-lookup-meta">
+                          {item.category} • {RAND.format(item.unitPrice)} • Stock: {item.stockQuantity} • {item.isActive ? 'Active' : 'Inactive'}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {matchingProducts.length > 6 && <p className="product-management-hint">Refine your search to see more specific matches.</p>}
+            </>
           )}
-          {displayedProducts.length > 0 && (
-            <ul className={`product-management-lookup-results${showInactiveProducts ? ' product-management-inactive-results' : ''}`}>
-              {displayedProducts.map((item) => (
-                <li key={item.productId}>
-                  <button type="button" className="product-management-lookup-item" onClick={() => selectProduct(item)} disabled={isSaving}>
-                    <span className="product-management-sku">{item.sku}</span>
-                    <span>{item.name}</span>
-                    <span className="product-management-lookup-meta">
-                      {item.category} • {RAND.format(item.unitPrice)} • Stock: {item.stockQuantity} • {item.isActive ? 'Active' : 'Inactive'}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!showInactiveProducts && matchingProducts.length > 6 && <p className="product-management-hint">Refine your search to see more specific matches.</p>}
         </div>
 
-        {detailLoading && <p role="status" className="product-management-hint">Loading product details...</p>}
-        {currentDetail?.error && (
-          <div role="alert" className="product-management-message product-management-error">
-            <p>{currentDetail.error.message}</p>
-            <button type="button" className="product-management-secondary-button" onClick={() => setSelection({ id: selection.id })}>
-              Retry product details
-            </button>
-          </div>
-        )}
-        {error && <p role="alert" className="product-management-message product-management-error">{error}</p>}
-        {statusMessage && <p role="status" className="product-management-message product-management-success">{statusMessage}</p>}
-
-        <form onSubmit={handleFormSubmit} className="product-management-form" noValidate>
-          <div className="product-management-fields">
-            <div className="product-management-field">
-              <label htmlFor="prod-sku">SKU *</label>
-              <input type="text" placeholder="e.g. ABC123XY" maxLength={8} required {...fieldProps('sku', 'prod-sku')} />
-              {fieldMessage('sku', 'prod-sku')}
-            </div>
-            <div className="product-management-field">
-              <label htmlFor="prod-category">Category *</label>
-              <input type="text" list="product-category-options" required {...fieldProps('category', 'prod-category')} />
-              <datalist id="product-category-options">
-                {categories.map((category) => <option key={category} value={category} />)}
-              </datalist>
-              {fieldMessage('category', 'prod-category')}
-            </div>
-            <div className="product-management-field product-management-field-full">
-              <label htmlFor="prod-name">Product name *</label>
-              <input type="text" required {...fieldProps('name', 'prod-name')} />
-              {fieldMessage('name', 'prod-name')}
-            </div>
-            <div className="product-management-field">
-              <label htmlFor="prod-price">Unit price (R) *</label>
-              <input type="number" min="0.01" max="9999.99" step="0.01" required {...fieldProps('unitPrice', 'prod-price')} />
-              {fieldMessage('unitPrice', 'prod-price')}
-            </div>
-            <div className="product-management-field">
-              <label htmlFor="prod-stock">Stock quantity *</label>
-              <input type="number" min="0" max="9999" step="1" required {...fieldProps('stockQuantity', 'prod-stock')} />
-              {fieldMessage('stockQuantity', 'prod-stock')}
-            </div>
-          </div>
-
-          {isEditing ? (
-            <div className="product-management-active-row">
-              <input
-                id="prod-active"
-                type="checkbox"
-                checked={form.isActive}
-                disabled={formDisabled}
-                aria-invalid={Boolean(fieldErrors.isActive)}
-                aria-describedby={fieldErrors.isActive ? 'prod-active-error' : undefined}
-                onChange={(event) => updateField('isActive', event.target.checked)}
-              />
-              <label htmlFor="prod-active">Active</label>
-              {fieldMessage('isActive', 'prod-active')}
-              {currentDetail?.product?.isActive === false && (
-                <button
-                  type="button"
-                  className="product-management-secondary-button"
-                  disabled={formDisabled || Boolean(pendingPayload)}
-                  onClick={() => {
-                    const product = currentDetail.product;
-                    setPendingPayload({
-                      id: product.productId,
-                      payload: { ...product, isActive: true },
-                      statusOnly: true,
-                      reactivation: true,
-                    });
-                  }}
-                >
-                  Reactivate Product
-                </button>
-              )}
-            </div>
-          ) : (
-            <p className="product-management-hint">New products are created as active.</p>
-          )}
-
-          {pendingPayload && (
-            <div className="product-management-confirm-box" role="region" aria-label="Confirm product changes">
-              <p className="product-management-confirm-text">
-                Review before saving ({pendingPayload.payload.name} • Category: {pendingPayload.payload.category}
-                {' • Price: '}{RAND.format(pendingPayload.payload.unitPrice)} • Stock: {pendingPayload.payload.stockQuantity}
-                {' • '}{pendingPayload.payload.isActive === false ? 'Inactive' : 'Active'})
-              </p>
-              <div className="product-management-confirm-actions">
-                <button type="button" className="product-management-secondary-button" onClick={() => setPendingPayload(null)} disabled={isSaving}>Review Edits</button>
-                <button type="button" className="product-management-primary-button" onClick={handleConfirmSave} disabled={formDisabled}>
-                  {isSaving ? 'Saving...' : 'Confirm & Save'}
+        {!showInactiveProducts && (
+          <>
+            {detailLoading && <p role="status" className="product-management-hint">Loading product details...</p>}
+            {currentDetail?.error && (
+              <div role="alert" className="product-management-message product-management-error">
+                <p>{currentDetail.error.message}</p>
+                <button type="button" className="product-management-secondary-button" onClick={() => setSelection({ id: selection.id })}>
+                  Retry product details
                 </button>
               </div>
-            </div>
-          )}
+            )}
+            {error && <p role="alert" className="product-management-message product-management-error">{error}</p>}
+            {statusMessage && <p role="status" className="product-management-message product-management-success">{statusMessage}</p>}
 
-          <div className="product-management-footer-bar">
-            <p className="product-management-hint">SKU must be unique. Enter a positive price and a whole stock quantity.</p>
-            <div className="product-management-actions">
-              {onCancel && (
-                <button type="button" className="product-management-secondary-button" onClick={onCancel} disabled={isSaving}>Cancel</button>
+            <form onSubmit={handleFormSubmit} className="product-management-form" noValidate>
+              <div className="product-management-fields">
+                <div className="product-management-field">
+                  <label htmlFor="prod-sku">SKU *</label>
+                  <input type="text" placeholder="e.g. ABC123XY" maxLength={8} required {...fieldProps('sku', 'prod-sku')} />
+                  {fieldMessage('sku', 'prod-sku')}
+                </div>
+                <div className="product-management-field">
+                  <label htmlFor="prod-category">Category *</label>
+                  <input type="text" list="product-category-options" required {...fieldProps('category', 'prod-category')} />
+                  <datalist id="product-category-options">
+                    {categories.map((category) => <option key={category} value={category} />)}
+                  </datalist>
+                  {fieldMessage('category', 'prod-category')}
+                </div>
+                <div className="product-management-field product-management-field-full">
+                  <label htmlFor="prod-name">Product name *</label>
+                  <input type="text" required {...fieldProps('name', 'prod-name')} />
+                  {fieldMessage('name', 'prod-name')}
+                </div>
+                <div className="product-management-field">
+                  <label htmlFor="prod-price">Unit price (R) *</label>
+                  <input type="number" min="0.01" max="9999.99" step="0.01" required {...fieldProps('unitPrice', 'prod-price')} />
+                  {fieldMessage('unitPrice', 'prod-price')}
+                </div>
+                <div className="product-management-field">
+                  <label htmlFor="prod-stock">Stock quantity *</label>
+                  <input type="number" min="0" max="9999" step="1" required {...fieldProps('stockQuantity', 'prod-stock')} />
+                  {fieldMessage('stockQuantity', 'prod-stock')}
+                </div>
+              </div>
+
+              {isEditing ? (
+                <div className="product-management-active-row">
+                  <input
+                    id="prod-active"
+                    type="checkbox"
+                    checked={form.isActive}
+                    disabled={formDisabled}
+                    aria-invalid={Boolean(fieldErrors.isActive)}
+                    aria-describedby={fieldErrors.isActive ? 'prod-active-error' : undefined}
+                    onChange={(event) => updateField('isActive', event.target.checked)}
+                  />
+                  <label htmlFor="prod-active">Active</label>
+                  {fieldMessage('isActive', 'prod-active')}
+                </div>
+              ) : (
+                <p className="product-management-hint">New products are created as active.</p>
               )}
-              <button type="submit" className="product-management-primary-button" disabled={formDisabled}>
-                {isSaving ? 'Saving...' : isEditing ? 'Update Product' : 'Save Product'}
-              </button>
-            </div>
-          </div>
-        </form>
+
+              {pendingPayload && (
+                <div className="product-management-confirm-box" role="region" aria-label="Confirm product changes">
+                  <p className="product-management-confirm-text">
+                    Review before saving ({pendingPayload.payload.name} • Category: {pendingPayload.payload.category}
+                    {' • Price: '}{RAND.format(pendingPayload.payload.unitPrice)} • Stock: {pendingPayload.payload.stockQuantity}
+                    {' • '}{pendingPayload.payload.isActive === false ? 'Inactive' : 'Active'})
+                  </p>
+                  <div className="product-management-confirm-actions">
+                    <button type="button" className="product-management-secondary-button" onClick={() => setPendingPayload(null)} disabled={isSaving}>Review Edits</button>
+                    <button type="button" className="product-management-primary-button" onClick={handleConfirmSave} disabled={formDisabled}>
+                      {isSaving ? 'Saving...' : 'Confirm & Save'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="product-management-footer-bar">
+                <p className="product-management-hint">SKU must be unique. Enter a positive price and a whole stock quantity.</p>
+                <div className="product-management-actions">
+                  {onCancel && (
+                    <button type="button" className="product-management-secondary-button" onClick={onCancel} disabled={isSaving}>Cancel</button>
+                  )}
+                  <button type="submit" className="product-management-primary-button" disabled={formDisabled}>
+                    {isSaving ? 'Saving...' : isEditing ? 'Update Product' : 'Save Product'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </>
+        )}
       </div>
     </section>
   );

@@ -76,6 +76,20 @@
   overflow: hidden;
 }
 
+.product-management-inactive-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.product-management-inactive-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
 .product-management-inactive-results {
   max-height: 20rem;
   overflow-y: auto;

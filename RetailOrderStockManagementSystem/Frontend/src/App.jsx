@@ -48,21 +48,26 @@ export default function App() {
         <nav aria-label="Main navigation">
           
           {(role === "Admin" || role === "Staff") && (
-            <NavLink to="/customers" className="sidebar-link">
-              Customers
-            </NavLink>,
+            <>
 
-            <NavLink to="/products" className="sidebar-link">
-              Products
-            </NavLink>,
+              <NavLink to="/customers" className="sidebar-link">
+                Customers
+              </NavLink>
 
-            <NavLink to="/create-order" className="sidebar-link">
-              Create Order
-            </NavLink>,
+              <NavLink to="/products" className="sidebar-link">
+                Products
+              </NavLink>
 
-            <NavLink to="/quote-summary" className="sidebar-link">
-              Quote Summary
-            </NavLink>
+              <NavLink to="/create-order" className="sidebar-link">
+                Create Order
+              </NavLink>
+
+              <NavLink to="/quote-summary" className="sidebar-link">
+                Quote Summary
+              </NavLink>
+            
+            </>
+            
           )}
           {role === "Admin" && (
             <NavLink to="/product-management" className="sidebar-link">Product Management</NavLink>
