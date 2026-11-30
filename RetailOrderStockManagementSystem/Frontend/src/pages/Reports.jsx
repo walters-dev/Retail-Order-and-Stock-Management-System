@@ -1,6 +1,11 @@
 import styles from './Reports.module.css'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom';
+
+const currencyFormatter = new Intl.NumberFormat('en-ZA', {
+  style: 'currency',
+  currency: 'ZAR',
+})
 export default function Report() {
     const [summary, setSummary] = useState({ count: 0, totalCompleted: 0, totalSales: 0, lowStock: [] });
     const [stock, setStock] = useState([]);
@@ -21,6 +26,7 @@ export default function Report() {
         const controller = new AbortController()
 
         async function loadReports() {
+            setIsLoading(true);
             try {
                 const response = await fetch('/api/reports/sales-summary', {
                     headers: {
@@ -139,7 +145,7 @@ export default function Report() {
                     </div>
                     <div className={styles.TotalSales}>
                         <p>Total Sales </p>
-                        <h2 className={styles.money}>R {summary.totalSales}</h2>
+                        <h2 className={styles.money}>{currencyFormatter.format(summary.totalSales)}</h2>
                     </div>
                 </div>
                 {errorResponse && <p role="alert">{errorResponse}</p>}

@@ -15,11 +15,13 @@ export default function Registry() {
     const [selectedType, setSelectedType] = useState(types);
     const [errorResponse, setErrorResponse] = useState('');
     const [successResponse, setSuccessResponse] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
     const handleSubmit = (event) => {
         event?.preventDefault();
         registerAttempt({ userName, password, email, selectedType });
     }
     const registerAttempt = async (data) => {
+        setIsLoading(true);
         setErrorResponse("");
         setSuccessResponse("");
         try {
@@ -47,6 +49,7 @@ export default function Registry() {
             if (response.status == 201) {
 
                 setSuccessResponse("User registered");
+                
             }
             //setResult();
             //const data = await response.json();
@@ -54,7 +57,7 @@ export default function Registry() {
             setErrorResponse(error.message);
             console.log(error);
         }
-
+        setIsLoading(false);
     }
 
     return (
@@ -113,7 +116,7 @@ export default function Registry() {
                             className={styles.userinput}
                             required />
                         {successResponse && <p role="status">{successResponse}</p>}
-
+                        {isLoading && <p role="progressbar">Loading...</p>}
                         {errorResponse && <p role="alert">{errorResponse}</p>}
                         <div className={styles.buttonlayout}>
                             {types.map((type) => (
@@ -130,7 +133,7 @@ export default function Registry() {
                             ))}
                         </div>
                         <div className={styles.buttonlayout}>
-                            <button type="submit" className={styles.buttons}>Register</button>
+                            <button type="submit" className={styles.buttons} disabled={isLoading}>Register</button>
                         </div>
                     </form>
                 </section>
