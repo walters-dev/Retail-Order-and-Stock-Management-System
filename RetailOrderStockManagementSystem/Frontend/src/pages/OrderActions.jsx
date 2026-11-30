@@ -25,31 +25,34 @@ export default function OrderActions({ order, onStatusChanged }) {
   async function handleAction(action) {
     if (isBusy) return
 
-    // Cancelling can't be undone, so ask first.
-    if (action === 'cancel' && !window.confirm('Cancel this order?')) return
-
     setIsBusy(true)
     setError('')
     setMessage('')
 
     try {
-      const response = await fetch(`/api/orders/${order.orderId}/${action}`, {
-           method: 'PUT',
-           headers: {
-           Authorization: `Bearer ${token}`,
-           }
-      })
+      const response = await fetch(
+        `/api/orders/${order.orderId}/${action}`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
       const result = await response.json().catch(() => null)
 
       if (!response.ok) {
-        setError(result?.message ?? 'The order could not be updated. Please try again.')
+        setError(
+          result?.message || 'The order could not be updated.'
+        )
         return
       }
 
       setMessage(result.message)
       onStatusChanged(result.order)
-    } catch (err) {
-      console.error(err)
+    } catch (error) {
+      console.error(error)
       setError('Unable to reach the server. Please try again.')
     } finally {
       setIsBusy(false)
