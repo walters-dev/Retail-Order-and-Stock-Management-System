@@ -86,35 +86,3 @@ export async function requestApi(path, { token, json, headers, ...options } = {}
     code: typeof data?.error === "string" ? data.error : null,
   });
 }
-
-export function getProducts({ search, category, token, signal } = {}) {
-  const params = new URLSearchParams();
-  if (search) params.set("search", search);
-  if (category && category !== "ALL") params.set("category", category);
-  const query = params.toString();
-  return requestApi(`/api/products${query ? `?${query}` : ""}`, { token, signal });
-}
-
-export function login(username, password) {
-  return requestApi("/api/Auth/Login", { method: "POST", json: { username, password } });
-}
-
-export function createProduct(payload, { token } = {}) {
-  return requestApi("/api/products", { method: "POST", token, json: payload });
-}
-
-export function updateProduct(id, payload, { token } = {}) {
-  return requestApi(`/api/products/${id}`, { method: "PUT", token, json: payload });
-}
-
-export function getCustomers({ token, signal } = {}) {
-  return requestApi("/api/customers", { token, signal });
-}
-
-export function requestOrderQuote(payload, { token } = {}) {
-  return requestApi("/api/orders/quote", { method: "POST", token, json: payload });
-}
-
-export function createOrder(payload, { token } = {}) {
-  return requestApi("/api/orders", { method: "POST", token, json: payload });
-}

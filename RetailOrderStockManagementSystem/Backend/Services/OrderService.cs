@@ -33,6 +33,12 @@ public class OrderService : IOrderService
         return orders.Select(MapToDto).ToList();
     }
 
+    public async Task<List<OrderResponseStaffDto>> GetAllForStaffAsync(OrderStatus.Status? status = null)
+    {
+        var orders = await _orders.GetAllAsync(status);
+        return orders.Select(MapToStaffDto).ToList();
+    }
+
     public async Task<OrderDetailDto?> GetByIdAsync(Guid id)
     {
         var order = await _orders.GetByIdAsync(id);
@@ -104,28 +110,14 @@ public class OrderService : IOrderService
         return response;
     }
 
-    public Task ConfirmAsync(Guid id, CancellationToken cancellationToken = default) =>
-        EnsureTransitionAsync(id, _orders.ConfirmAsync(id, cancellationToken),
-            "Only a valid Pending order with sufficient stock can be confirmed.");
+    public Task<bool> ConfirmAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _orders.ConfirmAsync(id, cancellationToken);
 
-    public Task CompleteAsync(Guid id, CancellationToken cancellationToken = default) =>
-        EnsureTransitionAsync(id, _orders.SetStatusAsync(id, OrderStatus.Status.Confirmed,
-            OrderStatus.Status.Completed, cancellationToken), "Only a Confirmed order can be completed.");
+    public Task<bool> CompleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _orders.SetStatusAsync(id, OrderStatus.Status.Confirmed, OrderStatus.Status.Completed, cancellationToken);
 
-    public Task CancelAsync(Guid id, CancellationToken cancellationToken = default) =>
-        EnsureTransitionAsync(id, _orders.SetStatusAsync(id, OrderStatus.Status.Pending,
-            OrderStatus.Status.Cancelled, cancellationToken), "Only a Pending order can be cancelled.");
-
-    private async Task EnsureTransitionAsync(Guid id, Task<bool> transition, string conflictMessage)
-    {
-        if (await transition)
-            return;
-
-        if (await _orders.GetByIdAsync(id) == null)
-            throw new KeyNotFoundException($"Order {id} was not found.");
-
-        throw new OrderConflictException(conflictMessage);
-    }
+    public Task<bool> CancelAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _orders.SetStatusAsync(id, OrderStatus.Status.Pending, OrderStatus.Status.Cancelled, cancellationToken);
 
     private async Task<(Customer Customer, List<OrderLineItem> Lines, OrderQuoteDto Quote, string? DiscountRuleName)>
         CalculateAsync(CreateOrderRequestDto request)
