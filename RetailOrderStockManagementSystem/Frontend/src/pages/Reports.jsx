@@ -9,7 +9,9 @@ export default function Report() {
     const [isLoading, setIsLoading] = useState(true);
     const [queryParameters, setQueryParameters] = useSearchParams();
     const currentPage = Number(queryParameters.get('page')) || 1;
-    const pageSize = Number(queryParameters.get('Pagesize')) || 20;
+    const [hasNextPage, setHasNextPage] = useState(false);
+    const pageSize = Number(queryParameters.get('Pagesize')) || 10;
+
     // useEffect(() => {
     // setQueryParameters((queryParameters)=>({
     //         'Pagesize':20
@@ -51,17 +53,11 @@ export default function Report() {
             });
             try {
                 const response = await fetch(`/api/reports/low-stock?${params}`, {
-                    // method: "GET",
-                    // signal: controller.signal,
                     headers: {
                         "Content-Type": "application/json",
                         "Authorization": `Bearer ${token}`,
                     },
-                    //  query:{
-                    //  Page: currentPage,
-                    //  PageSize: 20,
-                    //  }
-                    //  body: JSON.stringify(data)//serializer
+
                 });
                 if (response.status == 403) {
                     throw new Error("You are not authorized to access reports");
@@ -70,7 +66,6 @@ export default function Report() {
                     const message = body && body.message ? body.message : `Reports request failed: (${response.status})`;
                     throw new Error(message);
                 }
-                //setResult();
                 const result = await response.json();
                 setStock(
 
@@ -80,11 +75,33 @@ export default function Report() {
                 { errorResponse && <p role="alert">{errorResponse}</p> }
                 console.log(error);
             }
+            const checkParams = new URLSearchParams({
+                page: String(currentPage + 1),
+                Pagesize: String(pageSize),
+            });
+            try {
+                const response = await fetch(`/api/reports/low-stock?${checkParams}`, {
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${token}`,
+                    },
+                    signal: controller.signal,
+                });
+                const result2 = await response.json();
+                const rows = Array.isArray(result2) ? result2 : [];
+                if (rows.length === 0) {
+                    setHasNextPage(false);
+                }
+                else {
+                    setHasNextPage(true);
+                }
+            }
+            catch (error) {
+                console.log(error);
+            }
+
+
             setIsLoading(false);
-            // setResult(data.map((orders)=>({
-            //     ...orders,
-            //     id: orders.OrderId
-            // })))
 
         }
 
@@ -148,11 +165,11 @@ export default function Report() {
                     )}
                 </table>
                 <div className={styles.pageselection}>
-                    <button onClick={handlePreviousPage} className={styles.buttons}>
+                    <button onClick={handlePreviousPage} className={styles.buttons} disabled={currentPage === 1}>
                         Previous
                     </button>
                     <p>  Page {currentPage}</p>
-                    <button onClick={handleNextPage} className={styles.buttons}>
+                    <button onClick={handleNextPage} className={styles.buttons} disabled={!hasNextPage}>
                         Next
                     </button>
                 </div>
