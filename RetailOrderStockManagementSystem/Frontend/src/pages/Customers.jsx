@@ -9,8 +9,8 @@ const blankCustomer = {
   isActive: true,
 }
 const TOKEN_KEY = "token";
-export default function Customers ()  {
- const { token } = useAuth()
+export default function Customers() {
+  const { token } = useAuth()
 
   const [customers, setCustomers] = useState([])
   const [isLoading, setIsLoading] = useState(true)
@@ -21,87 +21,108 @@ export default function Customers ()  {
   const [hasNextPage, setHasNextPage] = useState(false)
   const [selectedCustomer, setSelectedCustomer] = useState(null)
   const [formError, setFormError] = useState('')
-  /* isSaving tracks a contact-details save.
-  isDeactivating tracks a status change.
-  isBusy becomes true when either operation is running,
+  const [searchQuery, setSearchQuery] = useState('')
+  const [refreshVersion, setRefreshVersion] = useState(0)
+  /* isSaving tracks a contact-details save. 
+  isDeactivating tracks a status change. 
+  isBusy becomes true when either operation is running, 
   using the same || operator as C#. */
   const [isSaving, setIsSaving] = useState(false)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
   const isBusy = isSaving || isUpdatingStatus
+  const isSearching = searchText.trim() !== searchQuery
+  const isFetching = isLoading || isSearching
+
+  useEffect(() => {
+    const nextSearch = searchText.trim()
+    if (nextSearch === searchQuery) return
+
+    const timer = setTimeout(() => {
+      setSearchQuery(nextSearch)
+      setPage(1)
+    }, 300)
+
+    return () => clearTimeout(timer)
+  }, [searchText, searchQuery])
 
   // Load customers when this component appears. Cancel the request during cleanup.
   useEffect(() => {
     const controller = new AbortController()
     console.log(token);
     async function loadCustomers() {
-  try {
-    setIsLoading(true)
-    setLoadError('')
+      try {
+        setIsLoading(true)
+        setLoadError('')
 
-    if (!token) {
-      throw new Error('Please log in to view customers.')
+        if (!token) {
+          throw new Error('Please log in to view customers.')
+        }
+
+        const requestOptions = {
+          signal: controller.signal,
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+
+        const search = encodeURIComponent(searchQuery)
+
+        const response = await fetch(
+          `http://localhost:5162/api/customers?page=${page}&pageSize=${pageSize}&search=${search}`,
+          requestOptions
+        )
+        if (!response.ok) {
+          throw new Error(`Customer request failed (${response.status})`)
+        }
+
+        const data = await response.json()
+
+        const nextResponse = await fetch(
+          `http://localhost:5162/api/customers?page=${page + 1}&pageSize=${pageSize}&search=${search}`,
+          requestOptions
+        )
+
+        if (!nextResponse.ok) {
+          throw new Error(`Customer request failed (${nextResponse.status})`)
+        }
+
+        const nextCustomers = await nextResponse.json()
+
+        if (controller.signal.aborted) return
+
+        if (data.length === 0 && page > 1) {
+          setPage((current) => Math.max(1, current - 1))
+          return
+        }
+
+        setHasNextPage(nextCustomers.length > 0)
+
+        setCustomers(
+          data.map((customer) => ({
+            ...customer,
+            id: customer.customerId,
+          }))
+        )
+      } catch (error) {
+        if (controller.signal.aborted) return
+
+        console.error(error)
+        setLoadError(error.message)
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false)
+        }
+      }
     }
-
-    const requestOptions = {
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-
-    const response = await fetch(
-      `http://localhost:5162/api/customers?page=${page}&pageSize=${pageSize}`,
-      requestOptions
-    )
-
-    if (!response.ok) {
-      throw new Error(`Customer request failed (${response.status})`)
-    }
-
-    const data = await response.json()
-
-    const nextResponse = await fetch(
-      `http://localhost:5162/api/customers?page=${page + 1}&pageSize=${pageSize}`,
-      requestOptions
-    )
-
-    if (!nextResponse.ok) {
-      throw new Error(`Customer request failed (${nextResponse.status})`)
-    }
-
-    const nextCustomers = await nextResponse.json()
-
-    if (controller.signal.aborted) return
-
-    setHasNextPage(nextCustomers.length > 0)
-
-    setCustomers(
-      data.map((customer) => ({
-        ...customer,
-        id: customer.customerId,
-      }))
-    )
-  } catch (error) {
-    if (controller.signal.aborted) return
-
-    console.error(error)
-    setLoadError(error.message)
-  } finally {
-    if (!controller.signal.aborted) {
-      setIsLoading(false)
-    }
-  }
-}
 
     loadCustomers()
-
     return () => controller.abort()
-  }, [page, pageSize, token])
+  }, [page, pageSize, token, searchQuery, refreshVersion])
 
-  const searchTerm = searchText.trim().toLowerCase()
-  const matchingCustomers = customers.filter((customer) =>
-    customer.fullName.toLowerCase().includes(searchTerm)
-  )
+  // const searchTerm = searchText.trim().toLowerCase()
+  // const matchingCustomers = customers.filter((customer) =>
+  //   customer.fullName.toLowerCase().includes(searchTerm)
+  //)
 
   function openForm(customer) {
     setSelectedCustomer(customer)
@@ -136,8 +157,8 @@ export default function Customers ()  {
     }
 
     const url = isEditing
-  ? `/api/customers/${customerId}`
-  : '/api/customers'
+      ? `/api/customers/${customerId}`
+      : '/api/customers'
 
     setIsSaving(true)
     try {
@@ -167,29 +188,8 @@ export default function Customers ()  {
         return
       }
 
-      if (isEditing) {
-        // PUT returns 204 with an empty body.
-        setCustomers((currentCustomers) =>
-          currentCustomers.map((customer) =>
-            customer.id === customerId
-              ? { ...customer, ...request }
-              : customer
-          )
-        )
-      } else {
-        // POST returns the saved customer, including its database ID.
-        const createdCustomer = await response.json()
-
-        setCustomers((currentCustomers) => [
-          ...currentCustomers,
-          {
-            ...createdCustomer,
-            id: createdCustomer.customerId,
-          },
-        ])
-      }
-
-      setSelectedCustomer(null)
+      // setSelectedCustomer(null)
+      // setRefreshVersion((current) => current + 1)
     } catch (error) {
       console.error(error)
       setFormError('Unable to save the customer. Please try again.')
@@ -199,68 +199,69 @@ export default function Customers ()  {
   }
 
   async function handleStatusChange() {
-  if (isBusy) return
+    if (isBusy) return
 
-  const customerId = selectedCustomer.id
-  const nextIsActive = !selectedCustomer.isActive
+    const customerId = selectedCustomer.id
+    const nextIsActive = !selectedCustomer.isActive
 
-  setFormError('')
-  setIsUpdatingStatus(true)
+    setFormError('')
+    setIsUpdatingStatus(true)
 
-  try {
-    const response = await fetch(
-      `/api/customers/${customerId}/isActive?isActive=${nextIsActive}`,
-      { method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': (`Bearer ${token}`)
-        },
-       }
-    )
-
-    if (!response.ok) {
-      setFormError('Customer status could not be updated. Please try again.')
-      return
-    }
-
-    setCustomers((currentCustomers) =>
-      currentCustomers.map((customer) =>
-        customer.id === customerId
-          ? { ...customer, isActive: nextIsActive }
-          : customer
+    try {
+      const response = await fetch(
+        `/api/customers/${customerId}/isActive?isActive=${nextIsActive}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': (`Bearer ${token}`)
+          },
+        }
       )
-    )
 
-    setSelectedCustomer((currentCustomer) => ({
-      ...currentCustomer,
-      isActive: nextIsActive,
-    }))
-  } catch (error) {
-    console.error(error)
-    setFormError('Unable to update customer status. Please try again.')
-  } finally {
-    setIsUpdatingStatus(false)
+      if (!response.ok) {
+        setFormError('Customer status could not be updated. Please try again.')
+        return
+      }
+
+      setCustomers((currentCustomers) =>
+        currentCustomers.map((customer) =>
+          customer.id === customerId
+            ? { ...customer, isActive: nextIsActive }
+            : customer
+        )
+      )
+
+      setSelectedCustomer((currentCustomer) => ({
+        ...currentCustomer,
+        isActive: nextIsActive,
+      }))
+    } catch (error) {
+      console.error(error)
+      setFormError('Unable to update customer status. Please try again.')
+    } finally {
+      setIsUpdatingStatus(false)
+    }
   }
-}
 
   // These checks belong inside Customers, before its main page return.
-  if (isLoading) {
-    return (
-      <main>
-        <h1>Customers</h1>
-        <p role="status">Loading customers…</p>
-      </main>
-    )
-  }
+  // if (isLoading) {
+  //   return (
+  //     <main>
+  //       <h1>Customers</h1>
+  //       <p role="status">Loading customers…</p>
+  //     </main>
+  //   )
+  // }
 
-  if (loadError) {
-    return (
-      <main>
-        <h1>Customers</h1>
-        <p role="alert">{loadError}</p>
-      </main>
-    )
-  }
+  // if (loadError) {
+  //   return (
+  //     <main>
+  //       <h1>Customers</h1>
+  //       <p role="alert">{loadError}</p>
+  //     </main>
+  //   )
+  // }
 
   return (
     <main>
@@ -286,6 +287,15 @@ export default function Customers ()  {
 
 
           <table>
+            {isFetching && (
+              <p role="status">Loading customers…</p>
+            )}
+
+            {!isFetching && loadError && (
+              <p role="alert">{loadError}</p>
+            )}
+
+            <table aria-busy={isFetching}></table>
             <thead>
               <tr>
                 <th scope="col">Name</th>
@@ -296,17 +306,17 @@ export default function Customers ()  {
             </thead>
 
             <tbody>
-              {matchingCustomers.length === 0 && (
+              {!isFetching && !loadError && customers.length === 0 && (
                 <tr>
                   <td colSpan={4}>
-                    {customers.length === 0
-                      ? 'No customers yet. Select + Add Customer to create one.'
-                      : 'No customers match your search.'}
+                    {searchQuery
+                      ? 'No customers match your search.'
+                      : 'No customers yet. Select + Add Customer to create one.'}
                   </td>
                 </tr>
               )}
 
-              {matchingCustomers.map((customer) => (
+              {!isFetching && !loadError && customers.map((customer) => (
                 <tr key={customer.id}>
                   <td>{customer.fullName}</td>
                   <td>{customer.mobileNumber}</td>
@@ -339,7 +349,7 @@ export default function Customers ()  {
                   setPageSize(Number(event.target.value))
                   setPage(1)
                 }}
-                disabled={isBusy || isLoading}
+                disabled={isBusy || isFetching}
               >
                 <option value={10}>10</option>
                 <option value={20}>20</option>
@@ -350,7 +360,7 @@ export default function Customers ()  {
             <button
               type="button"
               onClick={() => setPage((current) => Math.max(1, current - 1))}
-              disabled={page === 1 || isBusy || isLoading}
+              disabled={page === 1 || isBusy || isFetching}
             >
               Previous
             </button>
@@ -360,7 +370,7 @@ export default function Customers ()  {
             <button
               type="button"
               onClick={() => setPage((current) => current + 1)}
-              disabled={!hasNextPage || isBusy || isLoading}
+              disabled={!hasNextPage || isBusy || isFetching}
             >
               Next
             </button>
@@ -423,32 +433,32 @@ export default function Customers ()  {
               {formError && <p role="alert">{formError}</p>}
 
               <div>
-              {selectedCustomer.id && (
+                {selectedCustomer.id && (
+                  <button
+                    type="button"
+                    onClick={handleStatusChange}
+                    disabled={isBusy}
+                  >
+                    {isUpdatingStatus
+                      ? 'Updating status…'
+                      : selectedCustomer.isActive
+                        ? 'Deactivate customer'
+                        : 'Reactivate customer'}
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={handleStatusChange}
+                  onClick={() => setSelectedCustomer(null)}
                   disabled={isBusy}
                 >
-                  {isUpdatingStatus
-                    ? 'Updating status…'
-                    : selectedCustomer.isActive
-                      ? 'Deactivate customer'
-                      : 'Reactivate customer'}
+                  Cancel
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={() => setSelectedCustomer(null)}
-                disabled={isBusy}
-              >
-                Cancel
-              </button>
-
-              <button type="submit" disabled={isBusy}>
-                {isSaving ? 'Saving…' : 'Save'}
-              </button>
-            </div>
+                <button type="submit" disabled={isBusy}>
+                  {isSaving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
             </form>
           </section>
         )}
