@@ -1,0 +1,332 @@
+.product-management {
+  width: 100%;
+  min-width: 0;
+  padding: 24px;
+}
+
+.product-management-card {
+  width: 100%;
+  min-width: 0;
+  padding: 24px;
+  background-color: #ffffff;
+  border: 2px solid black;
+  border-radius: 12px;
+}
+
+.product-management-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.product-management-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.product-management-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.product-management-subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.product-management-lookup {
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.product-management-lookup label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.product-management-lookup input[type='search'] {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.product-management-lookup-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  overflow: hidden;
+}
+
+.product-management-inactive-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.product-management-inactive-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.product-management-inactive-results {
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.product-management-lookup-results li + li {
+  border-top: 1px solid #e2e8f0;
+}
+
+.product-management-lookup-item {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  background-color: transparent;
+  color: #0f172a;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.product-management-lookup-item:hover:enabled {
+  background-color: #eef2f6;
+}
+
+.product-management-lookup-meta {
+  margin-left: auto;
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.product-management-form {
+  display: grid;
+  gap: 16px;
+}
+
+.product-management-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.product-management-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.product-management-field-full {
+  grid-column: 1 / -1;
+}
+
+.product-management-field label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.product-management-field-error {
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.product-management-field input:not([type='checkbox']),
+.product-management-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.product-management-field input:read-only,
+.product-management-field input:disabled,
+.product-management-field select:disabled {
+  background-color: #f1f5f9;
+  color: #475569;
+}
+
+.product-management-field input:focus,
+.product-management-field select:focus,
+.product-management-lookup input:focus {
+  outline: none;
+  border-color: #000000;
+}
+
+.product-management-active-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.product-management-active-row label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.product-management-active-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #b91c1c;
+  cursor: pointer;
+}
+
+.product-management-confirm-box {
+  padding: 14px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.product-management-confirm-text {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: #0f172a;
+  flex: 1 1 320px;
+}
+
+.product-management-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.product-management-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.product-management-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.product-management-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.product-management-secondary-button,
+.product-management-primary-button {
+  padding: 10px 16px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.product-management-secondary-button {
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.product-management-secondary-button:hover:enabled {
+  background-color: #f1f5f9;
+}
+
+.product-management-primary-button {
+  border: 1px solid #000000;
+  background-color: #000000;
+  color: #ffffff;
+}
+
+.product-management-primary-button:hover:enabled {
+  background-color: #333333;
+  border-color: #333333;
+}
+
+.product-management-secondary-button:disabled,
+.product-management-primary-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.product-management-message {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.product-management-error {
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.product-management-success {
+  background-color: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+@media (max-width: 700px) {
+  .product-management,
+  .product-management-card {
+    padding: 16px;
+  }
+
+  .product-management-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .product-management-header-actions,
+  .product-management-actions,
+  .product-management-confirm-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .product-management-header-actions button,
+  .product-management-actions button,
+  .product-management-confirm-actions button {
+    flex: 1 1 auto;
+  }
+}

@@ -17,4 +17,7 @@ public class ProductQueryParameters
 
     [Range(1, 50)]
     public int PageSize { get; set; } = 10;
+
+    [Range(0, int.MaxValue)]
+    public int? MaxStock { get; set; }
 }

@@ -28,7 +28,7 @@ function Login() {
     return (
         // <section>
         <div className={styles.loginlayout}>
-            {/* <section id= "center"> 
+            {/* <section id= "center">
             <h1>Login</h1>
         </section> */}
 

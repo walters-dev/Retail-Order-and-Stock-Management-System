@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import './Orders.css'
-import OrderActions from './OrderActions.jsx' 
+import OrderActions from './OrderActions.jsx'
 import { useAuth } from '../auth/authContext.jsx'
 
 const currencyFormatter = new Intl.NumberFormat('en-ZA', {
@@ -16,7 +16,7 @@ export default function OrderDetails() {
   const [order, setOrder] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  
+
 
    // Load this order from the backend when the page opens or the ID changes.
    useEffect(() => {
@@ -40,7 +40,7 @@ export default function OrderDetails() {
           signal: controller.signal,
           headers :{
               "Content-Type": "application/json",
-              'Authorization': (`Bearer ${token}`) 
+              'Authorization': (`Bearer ${token}`)
             }
         })
 
@@ -99,7 +99,7 @@ export default function OrderDetails() {
       <h1>Receipt #{order.receiptId}</h1>
 
       <section className="orders-panel" aria-label="Order details">
-    
+
 
         <div className="order-meta">
           <p>Order date: {order.orderDate}</p>

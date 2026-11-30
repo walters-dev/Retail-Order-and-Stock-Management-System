@@ -10,4 +10,5 @@ public sealed class OrderPricingResult
     public decimal DiscountAmount { get; set; }
     public decimal FinalTotal { get; set; }
     public int? DiscountRuleId { get; set; }
+    public string? DiscountRuleName { get; set; }
 }

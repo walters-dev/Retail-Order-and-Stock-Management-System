@@ -65,7 +65,10 @@ public class OrderRepository : IOrderRepository
             order.OrderLineItems.Any(item => item.Quantity <= 0))
             return false;
 
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // Acquire product row locks in the same order across concurrent confirmations.
         foreach (var line in order.OrderLineItems.GroupBy(item => item.ProductId)
+                   .OrderBy(group => group.Key)
                    .Select(group => new 
                    { ProductId = group.Key, Quantity = group.Sum(item => item.Quantity) }))
         {
@@ -75,7 +78,7 @@ public class OrderRepository : IOrderRepository
                 .Where(product => product.ProductId == line.ProductId && product.StockQuantity >= line.Quantity)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(product => product.StockQuantity, product => product.StockQuantity - line.Quantity)
-                    .SetProperty(product => product.UpdatedAt, DateOnly.FromDateTime(DateTime.UtcNow)), cancellationToken);
+                    .SetProperty(product => product.UpdatedAt, today), cancellationToken);
 
             // Affected-row count of zero means the product was missing or stock
             // became insufficient after the order was created.
@@ -87,7 +90,7 @@ public class OrderRepository : IOrderRepository
             .Where(o => o.OrderId == id && o.Status == OrderStatus.Status.Pending)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(o => o.Status, OrderStatus.Status.Confirmed)
-                .SetProperty(o => o.UpdatedAt, DateOnly.FromDateTime(DateTime.UtcNow)), cancellationToken);
+                .SetProperty(o => o.UpdatedAt, today), cancellationToken);
 
         if (updated != 1)
             return false;
@@ -99,8 +102,7 @@ public class OrderRepository : IOrderRepository
                                customer.FirstTimeCustomer)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(customer => customer.FirstTimeCustomer, false)
-                .SetProperty(customer => customer.UpdatedAt,
-                    DateOnly.FromDateTime(DateTime.UtcNow)), cancellationToken);
+                .SetProperty(customer => customer.UpdatedAt, today), cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -109,13 +111,13 @@ public class OrderRepository : IOrderRepository
     public async Task<bool> SetStatusAsync(Guid id, OrderStatus.Status from, 
         OrderStatus.Status to, CancellationToken cancellationToken = default)
     {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         // Including the current status makes the transition conditional and
         // prevents an order from being moved through an invalid state.
         return await _retailDbContext.Orders
             .Where(order => order.OrderId == id && order.Status == from)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(order => order.Status, to)
-                .SetProperty(order => order.UpdatedAt, 
-                DateOnly.FromDateTime(DateTime.UtcNow)), cancellationToken) == 1;
+                .SetProperty(order => order.UpdatedAt, today), cancellationToken) == 1;
     }
 }
