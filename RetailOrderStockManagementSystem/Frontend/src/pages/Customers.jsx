@@ -135,7 +135,9 @@ export default function Customers ()  {
       request.loyaltyCustomer = formData.has('loyaltyCustomer')
     }
 
-    const url = `/api/customers/${customerId}`
+    const url = isEditing
+  ? `/api/customers/${customerId}`
+  : '/api/customers'
 
     setIsSaving(true)
     try {

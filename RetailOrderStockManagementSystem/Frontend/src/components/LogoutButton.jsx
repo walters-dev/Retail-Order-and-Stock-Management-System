@@ -11,11 +11,12 @@ const logout = () => {
             setRole(null);
             localStorage.removeItem(ROLE_KEY);
             localStorage.removeItem(TOKEN_KEY);
+            // Reload the app at the login page.
+            window.location.replace('/login')
         }
 
+  
 
- // Nobody is logged in, so there is nothing to log out of.
-  // if (!token) return null;
 
   return (
     <button type="buton" className="sidebar-logout" onClick={() => logout()}>
