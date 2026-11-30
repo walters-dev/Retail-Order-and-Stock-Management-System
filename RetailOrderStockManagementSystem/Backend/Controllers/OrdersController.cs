@@ -1,4 +1,4 @@
-﻿﻿using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RetailOrderStockManagementSystem.Backend.DTOs;
 using RetailOrderStockManagementSystem.Backend.Enums;
@@ -130,7 +130,8 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () => 
         _orderService.ConfirmAsync(id, cancellationToken), 
-        "Order confirmed stock was reduced.", cancellationToken);
+        "Order confirmed stock was reduced.",
+        "Only Pending orders with an active customer and active products and sufficient stock can be confirmed.", cancellationToken);
 
     }
 
@@ -142,7 +143,8 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () => 
         _orderService.CompleteAsync(id, cancellationToken), 
-        "Order completed.", cancellationToken);
+        "Order completed.",
+        "Only Confirmed orders with an active customer and active products can be completed.", cancellationToken);
 
     }
 
@@ -154,16 +156,18 @@ public class OrdersController : ControllerBase
     {
         return await ChangeStatus(id, () =>
         _orderService.CancelAsync(id, cancellationToken), 
-        "Pending order cancelled.", cancellationToken);
+        "Pending order cancelled.",
+        "Only Pending orders can be cancelled.", cancellationToken);
 
     }
 
-    private async Task<IActionResult> ChangeStatus(Guid id, Func<Task<bool>> change, string message, CancellationToken cancellationToken)
+    private async Task<IActionResult> ChangeStatus(Guid id, Func<Task<bool>> change, string message,
+        string conflictMessage, CancellationToken cancellationToken)
     {
         if (!await change())
         {
             if (await _orderService.GetByIdAsync(id) == null) return NotFound(new { message = $"Order {id} was not found." });
-            return Conflict(new { message = "The order status transition is not allowed, or stock is insufficient to confirm the order." });
+            return Conflict(new { message = conflictMessage });
         }
         return Ok(new { message, order = await _orderService.GetByIdAsync(id) });
     }

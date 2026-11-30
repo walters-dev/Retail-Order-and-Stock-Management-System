@@ -39,15 +39,8 @@ namespace RetailOrderStockManagementSystem.Backend.Services
         public async Task<List<ProductResponseAdminDto>> GetLowStockAsync(ProductQueryParameters productQuery)
         {
             List<Product> products = await _productRepository.GetAllAsync(productQuery);
-            List<ProductResponseAdminDto> lowStockProducts = new List<ProductResponseAdminDto>();
-            foreach (Product product in products)
-            {
-                if (product.StockQuantity <=50)
-                {
-                    lowStockProducts.Add(_mapper.Map<ProductResponseAdminDto >(product));
-                }
-            }
-            
+            //List<ProductResponseAdminDto> lowStockProducts = new List<ProductResponseAdminDto>();
+            var lowStockProducts = _mapper.Map<List<ProductResponseAdminDto>>(products);
             return lowStockProducts;
         }
     }
