@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using RetailOrderStockManagementSystem.Backend.Data;
 using RetailOrderStockManagementSystem.Backend.Enums;
 using RetailOrderStockManagementSystem.Backend.Models;
@@ -75,19 +75,21 @@ public class OrderRepository : IOrderRepository
             // Grouping makes stock reduction safe when an order contains duplicate
             // lines for the same product.
             var changed = await _retailDbContext.Products
-                .Where(product => product.ProductId == line.ProductId && product.StockQuantity >= line.Quantity)
+                .Where(product => product.ProductId == line.ProductId && product.IsActive &&
+                                  product.StockQuantity >= line.Quantity)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(product => product.StockQuantity, product => product.StockQuantity - line.Quantity)
                     .SetProperty(product => product.UpdatedAt, today), cancellationToken);
 
-            // Affected-row count of zero means the product was missing or stock
-            // became insufficient after the order was created.
+            // Affected-row count of zero means the product is missing, inactive,
+            // or has insufficient stock.
             if (changed != 1)
                 return false;
         }
 
         var updated = await _retailDbContext.Orders
-            .Where(o => o.OrderId == id && o.Status == OrderStatus.Status.Pending)
+            .Where(o => o.OrderId == id && o.Status == OrderStatus.Status.Pending 
+                && o.Customer != null && o.Customer.IsActive)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(o => o.Status, OrderStatus.Status.Confirmed)
                 .SetProperty(o => o.UpdatedAt, today), cancellationToken);
@@ -112,12 +114,19 @@ public class OrderRepository : IOrderRepository
         OrderStatus.Status to, CancellationToken cancellationToken = default)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+
         // Including the current status makes the transition conditional and
         // prevents an order from being moved through an invalid state.
-        return await _retailDbContext.Orders
-            .Where(order => order.OrderId == id && order.Status == from)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(order => order.Status, to)
-                .SetProperty(order => order.UpdatedAt, today), cancellationToken) == 1;
+        var orders = _retailDbContext.Orders
+            .Where(order => order.Customer != null && order.Customer.IsActive && order.OrderId == id && order.Status == from);
+
+        if (to == OrderStatus.Status.Completed)
+            orders = orders.Where(order => !order.OrderLineItems.Any(line =>
+                line.Product == null || !line.Product.IsActive));
+
+        return await orders.ExecuteUpdateAsync(setters => setters
+            .SetProperty(order => order.Status, to)
+            .SetProperty(order => order.UpdatedAt, today), cancellationToken) == 1;
     }
 }

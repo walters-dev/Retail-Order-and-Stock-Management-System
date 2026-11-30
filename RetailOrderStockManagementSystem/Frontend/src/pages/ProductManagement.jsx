@@ -397,7 +397,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
                       aria-label={`Reactivate ${item.name} (${item.sku})`}
                       onClick={() => selectProduct(item)}
                     >
-                      Reactivate
+                      Edit
                     </button>
                   </li>
                 ))}
