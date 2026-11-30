@@ -39,3 +39,12 @@ export function ProtectedManagerRoute() {
     }
     return <Outlet />;
 }
+export function ProtectedAdminRoute() {
+    const { role } = useAuth();
+    const location = useLocation();
+
+    if (role == "Staff" | role == "Manager") {
+        return <Navigate to="/Login" state={{ from: location }} replace />
+    }
+    return <Outlet />;
+}
