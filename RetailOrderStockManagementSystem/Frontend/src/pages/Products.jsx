@@ -4,7 +4,7 @@ import { useAuth } from '../auth/authContext.jsx';
 import { requestApi } from '../api/api.js';
 import './Products.css';
 
-const LOW_STOCK_THRESHOLD = 50;
+const LOW_STOCK_THRESHOLD = 20;
 const PAGE_SIZE = 10;
 const SERVER_PAGE_SIZE = 50;
 const EMPTY_PRODUCTS = [];

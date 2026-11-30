@@ -96,6 +96,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
   const navigate = useNavigate();
   const location = useLocation();
   const [lookupQuery, setLookupQuery] = useState('');
+  const [showInactiveProducts, setShowInactiveProducts] = useState(false);
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const [catalogue, setCatalogue] = useState(null);
   const [selection, setSelection] = useState(() =>
@@ -168,6 +169,10 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
     ? products.filter((product) => product.sku.toLowerCase().includes(query) || product.name.toLowerCase().includes(query))
     : [];
 
+  const displayedProducts = showInactiveProducts
+    ? products.filter((product) => !product.isActive)
+    : matchingProducts.slice(0, 6);
+
   const isEditing = selection !== null;
   const currentDetail = detail?.selection === selection && detail?.token === token ? detail : null;
   const detailLoading = isEditing && !currentDetail;
@@ -181,6 +186,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
   }
 
   function selectProduct(product) {
+    setShowInactiveProducts(false);
     setSelection({ id: product.productId });
     setLookupQuery(product.sku);
     setForm(INITIAL_FORM);
@@ -199,6 +205,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
   }
 
   function handleResetNew() {
+    setShowInactiveProducts(false);
     setLookupQuery('');
     setSelection(null);
     setForm(INITIAL_FORM);
@@ -272,7 +279,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
         return;
       }
 
-      const message = `${id ? 'Updated' : 'Saved'} "${payload.name}" (${payload.sku}).`;
+      const message = `${pendingPayload.reactivation ? 'Reactivated' : id ? 'Updated' : 'Saved'} "${payload.name}" (${payload.sku}).`;
       setStatusMessage(message);
       setPendingPayload(null);
       setSelection(null);
@@ -332,25 +339,41 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
             <h1 className="product-management-title">Product Management</h1>
             <p className="product-management-subtitle">Create and update products in the catalog</p>
           </div>
-          {isEditing && (
-            <div className="product-management-header-actions">
+          <div className="product-management-header-actions">
+            <button
+              type="button"
+              className="product-management-secondary-button"
+              aria-expanded={showInactiveProducts}
+              aria-controls="product-management-lookup"
+              onClick={() => setShowInactiveProducts((visible) => !visible)}
+              disabled={isSaving}
+            >
+              Inactive Products
+            </button>
+            {isEditing && (
               <button type="button" className="product-management-secondary-button" onClick={handleResetNew} disabled={isSaving}>
                 + New Product
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
-        <div className="product-management-lookup">
-          <label htmlFor="prod-lookup">Find product to edit (SKU or name)</label>
-          <input
-            id="prod-lookup"
-            type="search"
-            placeholder="Search by SKU or product name to auto-fill..."
-            value={lookupQuery}
-            onChange={(event) => handleLookupChange(event.target.value)}
-            disabled={isSaving || !currentCatalogue?.products}
-          />
+        <div id="product-management-lookup" className="product-management-lookup">
+          {showInactiveProducts ? (
+            <p className="product-management-hint">Select an inactive product to open it for editing.</p>
+          ) : (
+            <>
+              <label htmlFor="prod-lookup">Find product to edit (SKU or name)</label>
+              <input
+                id="prod-lookup"
+                type="search"
+                placeholder="Search by SKU or product name to auto-fill..."
+                value={lookupQuery}
+                onChange={(event) => handleLookupChange(event.target.value)}
+                disabled={isSaving || !currentCatalogue?.products}
+              />
+            </>
+          )}
           {!currentCatalogue && <p role="status" className="product-management-hint">Loading product lookup...</p>}
           {currentCatalogue?.error && (
             <div role="alert" className="product-management-message product-management-error">
@@ -360,16 +383,18 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
               </button>
             </div>
           )}
-          {currentCatalogue?.products && (
-            products.length === 0 ? (
+          {currentCatalogue?.products && displayedProducts.length === 0 && (
+            showInactiveProducts ? (
+              <p className="product-management-hint">No inactive products are available.</p>
+            ) : products.length === 0 ? (
               <p className="product-management-hint">No products are available yet.</p>
-            ) : query && matchingProducts.length === 0 && (
+            ) : query && (
               <p className="product-management-hint">No products match your search.</p>
             )
           )}
-          {matchingProducts.length > 0 && (
-            <ul className="product-management-lookup-results">
-              {matchingProducts.slice(0, 6).map((item) => (
+          {displayedProducts.length > 0 && (
+            <ul className={`product-management-lookup-results${showInactiveProducts ? ' product-management-inactive-results' : ''}`}>
+              {displayedProducts.map((item) => (
                 <li key={item.productId}>
                   <button type="button" className="product-management-lookup-item" onClick={() => selectProduct(item)} disabled={isSaving}>
                     <span className="product-management-sku">{item.sku}</span>
@@ -382,7 +407,7 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
               ))}
             </ul>
           )}
-          {matchingProducts.length > 6 && <p className="product-management-hint">Refine your search to see more specific matches.</p>}
+          {!showInactiveProducts && matchingProducts.length > 6 && <p className="product-management-hint">Refine your search to see more specific matches.</p>}
         </div>
 
         {detailLoading && <p role="status" className="product-management-hint">Loading product details...</p>}
@@ -442,6 +467,24 @@ function ProductEditor({ token, selectedProduct, onSelectProduct, onSaved, onCan
               />
               <label htmlFor="prod-active">Active</label>
               {fieldMessage('isActive', 'prod-active')}
+              {currentDetail?.product?.isActive === false && (
+                <button
+                  type="button"
+                  className="product-management-secondary-button"
+                  disabled={formDisabled || Boolean(pendingPayload)}
+                  onClick={() => {
+                    const product = currentDetail.product;
+                    setPendingPayload({
+                      id: product.productId,
+                      payload: { ...product, isActive: true },
+                      statusOnly: true,
+                      reactivation: true,
+                    });
+                  }}
+                >
+                  Reactivate Product
+                </button>
+              )}
             </div>
           ) : (
             <p className="product-management-hint">New products are created as active.</p>

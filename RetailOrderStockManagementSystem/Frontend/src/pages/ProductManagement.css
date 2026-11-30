@@ -76,6 +76,11 @@
   overflow: hidden;
 }
 
+.product-management-inactive-results {
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
 .product-management-lookup-results li + li {
   border-top: 1px solid #e2e8f0;
 }

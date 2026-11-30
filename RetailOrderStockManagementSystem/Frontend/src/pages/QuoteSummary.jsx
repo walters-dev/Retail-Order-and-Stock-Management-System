@@ -109,21 +109,20 @@ function QuoteReview({ quote, onSubmitOrder, onBack, submitting, submissionError
         {submissionError && !rejected && (
           <div className="order-error-banner" role="alert">
             <p>The save could not be verified. The order may have been created. Ask an Admin to verify it before submitting another order.</p>
-            {submissionError.verificationOrderId && <p>Order ID returned by the server: {submissionError.verificationOrderId}</p>}
+            {submissionError.verificationReceiptId && <p>Receipt #{submissionError.verificationReceiptId}</p>}
           </div>
         )}
 
         <div className="quote-summary-meta">
           {customerName && <>Customer: <strong>{customerName}</strong><br /></>}
-          {quote.orderDate && <>Order date: <strong>{quote.orderDate}</strong><br /></>}
-          Customer ID: <strong>{quote.customerId}</strong>
+          {quote.orderDate && <>Order date: <strong>{quote.orderDate}</strong></>}
         </div>
 
         <OrderLines items={quote.items} />
 
         {quote.discountPercent > 0 && (
           <div className="quote-highlight-box">
-            <h3 className="quote-highlight-title">{quote.discountPercent}% applied discount</h3>
+            <h3 className="quote-highlight-title">{quote.discountRuleName?.trim() || 'Applied discount'} ({quote.discountPercent}%)</h3>
           </div>
         )}
 
@@ -204,10 +203,11 @@ function SavedOrderConfirmation({ confirmation: { quoted, savedOrder }, onStartN
         <h1 className="order-title">Order Created</h1>
         <p className="order-subtitle" role="status">The order was saved successfully.</p>
         <div className="quote-summary-meta">
-          <p>Order ID: <strong>{savedOrder.orderId}</strong></p>
+          {Number.isInteger(savedOrder.receiptId) && savedOrder.receiptId > 0 && (
+            <p>Receipt <strong>#{savedOrder.receiptId}</strong></p>
+          )}
           <p>Order date: <strong>{savedOrder.orderDate}</strong></p>
           <p>Status: <strong>{savedOrder.status}</strong></p>
-          <p>Customer ID: <strong>{savedOrder.customerId}</strong></p>
         </div>
         {pricingChanged && (
           <div className="quote-highlight-box">

@@ -208,6 +208,7 @@ public class OrderService : IOrderService
             CustomerId = customer.CustomerId,
             Items = quoteLines,
             DiscountRuleId = pricing.DiscountRuleId,
+            DiscountRuleName = pricing.DiscountRuleName,
             Subtotal = pricing.Subtotal,
             DiscountPercent = pricing.DiscountPercent,
             DiscountAmount = pricing.DiscountAmount,

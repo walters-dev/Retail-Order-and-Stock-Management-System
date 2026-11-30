@@ -15,11 +15,12 @@ const role = localStorage.getItem('role');
 // can call useAuth().
 import Registry from './pages/Register.jsx';
 import { useEffect, useState } from 'react';
-import { ProtectedRoute, ProtectedAdminStaffRoute, ProtectedManagerAdminRoute, ProtectedManagerRoute } from './auth/ProtectedRoute.jsx'
+import { ProtectedRoute, ProtectedAdminStaffRoute, ProtectedManagerAdminRoute, ProtectedManagerRoute, ProtectedAdminRoute } from './auth/ProtectedRoute.jsx'
 import Products from './pages/Products.jsx';
 import CreateOrder from './pages/CreateOrder.jsx';
 import QuoteSummary from './pages/QuoteSummary.jsx';
-import { AssignedPageFlow } from './pages/AssignedPageFlow.jsx';
+import ProductManagement from './pages/ProductManagement.jsx'
+import { AssignedPageFlow } from './components/AssignedPageFlow.jsx';
 
 export default function App() {
   const location = useLocation();
@@ -45,6 +46,12 @@ export default function App() {
         <UserRoleTag />
         
         <nav aria-label="Main navigation">
+          
+          {(role === "Admin" || role === "Staff") && (
+            <NavLink to="/customers" className="sidebar-link">
+              Customers
+            </NavLink>
+          )}
           {(role === "Admin" || role === "Staff") && (
             <>
               <NavLink to="/products" className="sidebar-link">Products</NavLink>
@@ -52,10 +59,8 @@ export default function App() {
               <NavLink to="/quote-summary" className="sidebar-link">Quote Summary</NavLink>
             </>
           )}
-          {(role === "Admin" || role === "Staff") && (
-            <NavLink to="/customers" className="sidebar-link">
-              Customers
-            </NavLink>
+          {role === "Admin" && (
+            <NavLink to="/product-management" className="sidebar-link">Product Management</NavLink>
           )}
           {(role === "Admin" || role === "Staff") && (
             <NavLink to="/orders" className="sidebar-link">
@@ -83,7 +88,7 @@ export default function App() {
 
         <AuthProvider>
           <AssignedPageFlow>
-            {({ productProps, draftKey, draftProps, quoteProps }) => (
+            {({ productProps, editorKey, editorProps, draftKey, draftProps, quoteProps }) => (
 
           <Routes>
             <Route
@@ -113,6 +118,13 @@ export default function App() {
               <Route path="/quote-summary" element={<QuoteSummary {...quoteProps} />} />
 
             </Route>
+
+            <Route element={<ProtectedRoute />}>
+              <Route element={<ProtectedAdminRoute />}>
+                <Route path="/product-management" element={<ProductManagement key={editorKey} {...editorProps} />} />
+              </Route>
+            </Route>
+
             <Route id="ManagerAdmin" element={<ProtectedManagerAdminRoute />}>
               <Route
                 path="/reports"

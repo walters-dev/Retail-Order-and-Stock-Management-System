@@ -193,8 +193,9 @@ function useAssignedPageFlow() {
 
       if (!isSavedOrder(savedOrder, quote.customerId)) {
         throw Object.assign(new Error('The saved order response is incomplete.'), {
-          verificationOrderId: savedOrder?.customerId === quote.customerId && isOrderId(savedOrder.orderId)
-            ? savedOrder.orderId
+          verificationReceiptId: savedOrder?.customerId === quote.customerId &&
+            Number.isInteger(savedOrder.receiptId) && savedOrder.receiptId > 0
+            ? savedOrder.receiptId
             : null,
         });
       }

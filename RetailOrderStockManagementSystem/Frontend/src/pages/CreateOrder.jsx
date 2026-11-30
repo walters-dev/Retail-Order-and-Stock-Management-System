@@ -136,7 +136,6 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => initialDraft?.customerId ?? '');
   const today = new Date().toISOString().slice(0, 10);
   const [orderDate, setOrderDate] = useState(() => initialDraft?.orderDate ?? today);
-  const [customerSearch, setCustomerSearch] = useState('');
   const [items, setItems] = useState(() => initialDraft?.items.map((item, id) => ({
     ...newLine(id),
     productId: String(item.productId),
@@ -147,13 +146,6 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
   const [quoteError, setQuoteError] = useState(null);
   const [isRequestingQuote, setIsRequestingQuote] = useState(false);
   const productsById = new Map(products.records.map((product) => [String(product.productId), product]));
-  const customerQuery = customerSearch.trim().toLowerCase();
-  const matchingCustomers = customers.records.filter((customer) =>
-    customer.customerId === selectedCustomerId ||
-    [customer.fullName, customer.mobileNumber, customer.email].some(
-      (value) => value?.toLowerCase().includes(customerQuery)
-    )
-  );
   const quantities = new Map();
   for (const item of items) {
     const quantity = quantityFromInput(item.quantity);
@@ -256,17 +248,7 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
               onChange={(event) => setOrderDate(event.target.value)} disabled={isRequestingQuote} required />
           </div>
           <div className="order-form-group">
-            <label htmlFor="order-customer-search">Find a customer</label>
-            <input
-              id="order-customer-search"
-              type="search"
-              className="order-select"
-              placeholder="Search by name, mobile number, or email"
-              value={customerSearch}
-              onChange={(event) => setCustomerSearch(event.target.value)}
-              disabled={isRequestingQuote || customers.loading || Boolean(customers.error)}
-            />
-            <label htmlFor="order-cust">Customer *</label>
+            <label htmlFor="order-cust">Find a customer</label>
             <select
               id="order-cust"
               className="order-select"
@@ -278,16 +260,13 @@ function OrderForm({ token, initialDraft, onGetQuote, onCancel }) {
               disabled={isRequestingQuote || customers.loading || Boolean(customers.error)}
             >
               <option value="">Select an active customer...</option>
-              {matchingCustomers.map((customer) => (
+              {customers.records.map((customer) => (
                 <option key={customer.customerId} value={customer.customerId}>
                   {customer.fullName}{customer.mobileNumber ? ` (${customer.mobileNumber})` : ''}
                 </option>
               ))}
             </select>
             <CatalogueFeedback state={customers} label="customers" />
-            {customers.records.length > 0 && matchingCustomers.length === 0 && (
-              <p className="order-footnote">No customers match your search.</p>
-            )}
           </div>
 
           <CatalogueFeedback state={products} label="products" />
