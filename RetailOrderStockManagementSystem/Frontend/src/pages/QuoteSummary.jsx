@@ -76,7 +76,7 @@ export default function QuoteSummary({
 function QuoteReview({ quote, onSubmitOrder, onBack, submitting, submissionError }) {
   const submissionStarted = useRef(false);
   const customerName = typeof quote.customerName === 'string' ? quote.customerName.trim() : '';
-  const rejected = submissionError && [400, 401, 403, 404, 409].includes(submissionError.status);
+  const rejected = submissionError && [400, 401, 403, 404, 405, 409].includes(submissionError.status);
   const fields = rejected
     ? Object.values(submissionError.fieldErrors ?? {}).flat().filter((message) => message !== submissionError.message)
     : [];

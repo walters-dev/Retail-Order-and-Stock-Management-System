@@ -5,6 +5,7 @@ const STATUS_MESSAGES = {
   401: "Please sign in again to continue.",
   403: "You do not have permission to perform this action.",
   404: "The requested record was not found.",
+  405: "This action is not supported.",
   409: "The request conflicts with the current data. Refresh and try again.",
 };
 

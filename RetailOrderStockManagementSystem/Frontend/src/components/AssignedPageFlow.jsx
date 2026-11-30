@@ -31,8 +31,8 @@ function isOrderQuote(quote, customerId) {
 
 function isOrderId(id) {
   return typeof id === 'string' &&
-    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
-    id !== '00000000-0000-0000-0000-000000000000';
+    id.trim() !== '' &&
+    id.trim() !== '00000000-0000-0000-0000-000000000000';
 }
 
 function isSavedOrder(order, customerId) {
@@ -208,7 +208,7 @@ function useAssignedPageFlow() {
       });
       fetchProducts({ signal: scope.refreshSignal });
     } catch (error) {
-      const explicitlyRejected = [400, 401, 403, 404, 409].includes(error.status);
+      const explicitlyRejected = [400, 401, 403, 404, 405, 409].includes(error.status);
       if (!explicitlyRejected) {
         setUnverifiedSave(error);
       }

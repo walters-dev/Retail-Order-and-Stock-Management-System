@@ -53,7 +53,7 @@ public class OrderService : IOrderService
 
     public async Task<OrderQuoteDto> QuoteAsync(CreateOrderRequestDto dto)
     {
-        var (_, _, quote, _) = await CalculateAsync(dto);
+        var ( customers, lines, quote, discountRuleName) = await CalculateAsync(dto);
         return quote;
     }
 
@@ -138,7 +138,7 @@ public class OrderService : IOrderService
         foreach (var item in request.Items)
         {
             if (item == null)
-                throw new ValidationException("Each order line item must be a JSON object.");
+                throw new ValidationException("An order line is invalid. Select a product and enter a quantity for each line.");
 
             if (item.ProductId <= 0) 
                 throw new ValidationException("Each line item must have a valid product ID.");
