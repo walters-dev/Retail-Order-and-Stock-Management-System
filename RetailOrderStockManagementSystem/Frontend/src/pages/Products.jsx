@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authContext.jsx';
 import { requestApi } from '../api/api.js';
 import './Products.css';
