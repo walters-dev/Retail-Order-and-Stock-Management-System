@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RetailOrderStockManagementSystem.Backend.Data;
 using RetailOrderStockManagementSystem.Backend.Enums;
 using RetailOrderStockManagementSystem.Backend.Models;
+using RetailOrderStockManagementSystem.Backend.Services;
 
 namespace RetailOrderStockManagementSystem.Backend.Repositories;
 
@@ -40,6 +41,21 @@ public class OrderRepository : IOrderRepository
             .SingleOrDefaultAsync(order => order.OrderId == id);
     }
 
+    public async Task<T> WithCustomerOrderLockAsync<T>(Guid customerId, Func<Task<T>> operation)
+    {
+        await using var transaction = await _retailDbContext.Database.BeginTransactionAsync();
+        await LockCustomerAsync(customerId, CancellationToken.None);
+        var result = await operation();
+        await transaction.CommitAsync();
+        return result;
+    }
+
+    // Always take this lock before acquiring stock or order locks.
+    private Task LockCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>
+        _retailDbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT customer_id FROM public.customers WHERE customer_id = {customerId} FOR UPDATE",
+            cancellationToken);
+
     // POST new order, create a pending order
     public async Task<Order> AddAsync(Order order, CancellationToken cancellationToken = default)
     {
@@ -48,24 +64,46 @@ public class OrderRepository : IOrderRepository
         return order;
     }
 
-    public async Task<bool> ConfirmAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<bool> ConfirmAsync(Guid id, Func<Customer, Order, Task> recalculate,
+        CancellationToken cancellationToken = default)
     {
         // Confirmation changes both stock and order state, so both operations must
         // succeed together or the transaction is rolled back.
         await using var transaction = 
             await _retailDbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        var order = await _retailDbContext.Orders.AsNoTracking().Include(o => o.OrderLineItems)
+        var customerId = await _retailDbContext.Orders
+            .Where(order => order.OrderId == id && order.Status == OrderStatus.Status.Pending)
+            .Select(order => (Guid?)order.CustomerId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (!customerId.HasValue)
+            return false;
+
+        await LockCustomerAsync(customerId.Value, cancellationToken);
+
+        var order = await _retailDbContext.Orders.AsNoTracking()
+            .Include(o => o.OrderLineItems)
+            .Include(o => o.DiscountRule)
+            .Include(o => o.Customer)
             .SingleOrDefaultAsync(o => o.OrderId == id, cancellationToken);
 
         // Confirmation is the final integrity check before stock is changed.
         // Reject malformed orders even if they did not come through the API.
         if (order == null || order.Status != OrderStatus.Status.Pending ||
+            order.Customer is not { IsActive: true } customer ||
             order.OrderLineItems.Count == 0 ||
             order.OrderLineItems.Any(item => item.Quantity <= 0))
             return false;
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // Handle a stale Pending discount saved before this workflow was introduced.
+        if (!customer.FirstTimeCustomer && order.DiscountRule?.Name.Trim() == DiscountService.FirstTimeRuleName)
+        {
+            await recalculate(customer, order);
+            if (!await SavePendingPricingAsync(order, today, cancellationToken))
+                return false;
+        }
         // Acquire product row locks in the same order across concurrent confirmations.
         foreach (var line in order.OrderLineItems.GroupBy(item => item.ProductId)
                    .OrderBy(group => group.Key)
@@ -97,18 +135,42 @@ public class OrderRepository : IOrderRepository
         if (updated != 1)
             return false;
 
-        // A successful confirmation consumes the customer's first-time status.
-        // Keep this inside the same transaction as stock and order confirmation.
-        await _retailDbContext.Customers
-            .Where(customer => customer.CustomerId == order.CustomerId &&
-                               customer.FirstTimeCustomer)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(customer => customer.FirstTimeCustomer, false)
-                .SetProperty(customer => customer.UpdatedAt, today), cancellationToken);
+        if (customer.FirstTimeCustomer)
+        {
+            await _retailDbContext.Customers
+                .Where(entry => entry.CustomerId == order.CustomerId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(entry => entry.FirstTimeCustomer, false)
+                    .SetProperty(entry => entry.UpdatedAt, today), cancellationToken);
+
+            customer.FirstTimeCustomer = false;
+            var pendingOrders = await _retailDbContext.Orders.AsNoTracking()
+                .Where(entry => entry.CustomerId == order.CustomerId && entry.Status == OrderStatus.Status.Pending)
+                .Include(entry => entry.OrderLineItems)
+                .OrderBy(entry => entry.OrderId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var pending in pendingOrders)
+            {
+                await recalculate(customer, pending);
+                // A cancellation can win while this order is being repriced.
+                await SavePendingPricingAsync(pending, today, cancellationToken);
+            }
+        }
 
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
+
+    private async Task<bool> SavePendingPricingAsync(Order order, DateOnly today, CancellationToken cancellationToken) =>
+        await _retailDbContext.Orders
+            .Where(entry => entry.OrderId == order.OrderId && entry.Status == OrderStatus.Status.Pending)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(entry => entry.Subtotal, order.Subtotal)
+                .SetProperty(entry => entry.DiscountRuleId, order.DiscountRuleId)
+                .SetProperty(entry => entry.DiscountAmount, order.DiscountAmount)
+                .SetProperty(entry => entry.FinalTotal, order.FinalTotal)
+                .SetProperty(entry => entry.UpdatedAt, today), cancellationToken) == 1;
 
     public async Task<bool> SetStatusAsync(Guid id, OrderStatus.Status from, 
         OrderStatus.Status to, CancellationToken cancellationToken = default)

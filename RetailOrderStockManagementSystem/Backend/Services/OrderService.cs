@@ -57,7 +57,10 @@ public class OrderService : IOrderService
         return quote;
     }
 
-    public async Task<OrderDetailDto> CreateAsync(CreateOrderRequestDto dto)
+    public Task<OrderDetailDto> CreateAsync(CreateOrderRequestDto dto) =>
+        _orders.WithCustomerOrderLockAsync(dto.CustomerId, () => CreatePendingAsync(dto));
+
+    private async Task<OrderDetailDto> CreatePendingAsync(CreateOrderRequestDto dto)
     {
         var (customer, lines, quote) = await CalculateAsync(dto);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -113,7 +116,18 @@ public class OrderService : IOrderService
     }
 
     public Task<bool> ConfirmAsync(Guid id, CancellationToken cancellationToken = default) =>
-        _orders.ConfirmAsync(id, cancellationToken);
+        _orders.ConfirmAsync(id, RecalculatePendingPricingAsync, cancellationToken);
+
+    private async Task RecalculatePendingPricingAsync(Customer customer, Order order)
+    {
+        var pricing = await _pricing.CalculateOrderTotalsAsync(
+            customer, order.OrderLineItems.Select(line => (line.Quantity, line.UnitPrice)));
+
+        order.Subtotal = pricing.Subtotal;
+        order.DiscountRuleId = pricing.DiscountRuleId;
+        order.DiscountAmount = pricing.DiscountAmount;
+        order.FinalTotal = pricing.FinalTotal;
+    }
 
     public Task<bool> CompleteAsync(Guid id, CancellationToken cancellationToken = default) =>
         _orders.SetStatusAsync(id, OrderStatus.Status.Confirmed, OrderStatus.Status.Completed, cancellationToken);

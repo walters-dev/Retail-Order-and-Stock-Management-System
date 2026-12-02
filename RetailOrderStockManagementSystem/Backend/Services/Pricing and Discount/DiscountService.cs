@@ -6,6 +6,8 @@ namespace RetailOrderStockManagementSystem.Backend.Services;
 // Evaluates active discount rules to find the single best discount for an order.
 public sealed class DiscountService
 {
+    internal const string FirstTimeRuleName = "First Time Customer Discount";
+
     private readonly IDiscountRuleRepository _discountRuleRepository;
 
     public DiscountService(IDiscountRuleRepository discountRuleRepository)
@@ -47,7 +49,7 @@ public sealed class DiscountService
         return rule.Name.Trim() switch
         {
             "Large Order Discount" => subtotal >= rule.MinimumOrderAmount,
-            "First Time Customer Discount" => customer.FirstTimeCustomer,
+            FirstTimeRuleName => customer.FirstTimeCustomer,
             "Loyalty Discount" => customer.LoyaltyCustomer,
             _ => false
         };
