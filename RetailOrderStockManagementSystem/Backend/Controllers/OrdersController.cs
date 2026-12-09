@@ -131,7 +131,7 @@ public class OrdersController : ControllerBase
         return await ChangeStatus(id, () => 
         _orderService.ConfirmAsync(id, cancellationToken), 
         "Order confirmed stock was reduced.",
-        "Only Pending orders with an active customer and active products and sufficient stock can be confirmed.", cancellationToken);
+        "Confirmation requires a Pending order, an active customer, active products and enough stock.", cancellationToken);
 
     }
 
