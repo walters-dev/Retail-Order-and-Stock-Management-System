@@ -8,7 +8,7 @@ import { useAuth } from '../auth/authContext.jsx'
 
 
 function Login() {
-
+    const [isLoading, setIsLoading] = useState(false);
     const { loginAttempt } = useAuth();
     const [userName, setUserName] = useState('');
     const [password, setPassword] = useState('');
@@ -17,13 +17,14 @@ function Login() {
     const handleSubmit = async (event) => {
         event?.preventDefault();
         try {
+            setIsLoading(true);
             await loginAttempt({ userName, password });
         }
         catch (error) {
             setErrorResponse(error.message);
             console.log(error);
         }
-
+        setIsLoading(false);
     }
     return (
         // <section>
@@ -70,8 +71,9 @@ function Login() {
                     }}>
                         <img id="image" src="/src/assets/show.png" className={styles.image} /></button>
                 </div>
+                {isLoading && <p role="progressbar">Loading...</p>}
                 {errorResponse && <p role="alert">{errorResponse}</p>}
-                <button type="submit" className={styles.buttons}>Login</button>
+                <button type="submit" className={styles.buttons} disabled={isLoading}>Login</button>
 
                 {/* <button className={styles.buttons}>Password reset</button> */}
 
